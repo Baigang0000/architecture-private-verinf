@@ -1,0 +1,136 @@
+\subsection{Local bindings and their composition}
+\label{sec:envelope-bindings}
+
+We prove the local bindings used by the envelope construction and
+state the conditions for their composition on shared witness variables.
+
+\begin{lemma}[Indicators and one-hot selectors]
+For $D<q$, the constraints $\gamma_i^2=\gamma_i$ and
+$\gamma_{i+1}(1-\gamma_i)=0$ characterize exactly
+$\gamma=1^d0^{D-d}$, with integer $d=\sum_i\gamma_i$.
+For $t<q$, Boolean selectors $s_1,\ldots,s_t$ satisfying
+$\sum_js_j=1$ select exactly one index. These are exact implications.
+\end{lemma}
+\begin{proof}
+Over a field, $z^2=z$ implies $z\in\{0,1\}$. A one cannot follow a
+zero in $\gamma$, so its support is a prefix; every prefix satisfies
+the constraints. The cap $D<q$ identifies its field sum with its
+integer length. The integer selector sum lies in $[0,t]$; since
+$t<q$, equality to one modulo $q$ is equality to one as an integer.
+\end{proof}
+
+\begin{lemma}[Masked projections and batching]
+For each check indexed by $c$, let round~1 fix a matrix $X_c$ and a
+row mask $\mu_c$ selecting its inactive rows. Set
+$Z_c=\operatorname{diag}(\mu_c)X_c$.
+Enforce $v_c=X_c\varphi_c$, $w_c=\mu_c\circ v_c$ exactly, and
+let $\theta_c,\varphi_c$ be independent uniform challenges. If
+$Z_c\ne0$, the pin $\theta_c^\top w_c=0$ passes with probability
+at most $\delta=2/q-1/q^2$.
+Replacing all pins by $\sum_c r_c\theta_c^\top w_c=0$, with fresh
+independent uniform $r_c$, gives error at most $\delta+1/q$ whenever
+any $Z_c\ne0$.
+\end{lemma}
+\begin{proof}
+The pin is $\theta_c^\top Z_c\varphi_c$. A rank-$h$ nonzero matrix
+annihilates $\varphi_c$ with probability $q^{-h}$; otherwise a uniform
+$\theta_c$ annihilates its nonzero image with probability $1/q$.
+This gives $q^{-h}+(1-q^{-h})/q\leq\delta$.
+For batching, fix one nonzero $Z_c$. Except with probability $\delta$,
+the vector of individual pin values is nonzero. A fresh uniform
+linear combination then vanishes with probability $1/q$. The defining
+equations are essential: the prover cannot choose the $w_c$ freely
+after seeing the combining coins. Column masks follow by transposition.
+\end{proof}
+
+\begin{lemma}[Restricted selections, lookups, and constants]
+Assume at least one active lane and verified integer scores in
+$[-2^{w-1},2^{w-1})$. Biasing inactive scores by $-B$, $B\geq2^w$,
+preserves the active argmax under the same public tie-breaking rule,
+provided all comparison/gap arithmetic is range-checked without wrap.
+For a function table $\mathcal T$ containing $(k_0,f(k_0))$, let $k$
+be the proposed key, $k_0$ a public valid fallback key, and $\gamma$
+the Boolean activity bit. With effective key $k'$, table value $v'$,
+and masked output $v$, the constraints
+$k'=\gamma k+(1-\gamma)k_0$, $(k',v')\in\mathcal T$,
+$v=\gamma v'$ preserve active lookups and make inactive outputs zero.
+Finally $c=a\sum_i\gamma_i+b$ uniquely binds a dimension-dependent
+affine constant for public $a,b$.
+\end{lemma}
+\begin{proof}
+An inactive biased score is at most $2^{w-1}-1-B<-2^{w-1}$,
+strictly below every active score; active scores and their tie order
+are unchanged. The score span is less than $B+2^w$, which must be
+included when choosing the integer comparison window.
+For $\gamma=1$, the lookup equations give $k'=k$, $v=v'=f(k)$.
+For $\gamma=0$, they give $k'=k_0$ and $v=0$, even when
+$f(k_0)\ne0$. The affine constant has only its displayed field value;
+when integer semantics are required, its range/lifting obligation is
+part of the consuming claim.
+\end{proof}
+
+\paragraph{Hidden table choice.}
+For a public family of functions $f_s$, the union table $\mathcal T$
+contains triples $(s,k,f_s(k))$; the function selector
+$s$ is committed before the table challenge and shared across all
+queries belonging to the same choice. For a query value $v$, fold the
+triple $(s,k,v)$ using a uniform field challenge $\beta$ as
+$s+\beta k+\beta^2v$. For a fixed false triple, equality to a given
+table entry is a nonzero polynomial of degree at most two in $\beta$.
+Thus collision with any table entry has probability at most
+$2|\mathcal T|/q$. Adding the chosen lookup backend's proved settlement
+error gives the table bound. This reduction presumes that query words
+are fixed before $\beta$ and that the backend enforces its multiplicity,
+range, and zero-denominator conditions; it does not prove an arbitrary
+lookup implementation sound.
+
+\begin{lemma}[Private wiring]
+Let round~1 fix a consumer input matrix $I$, candidate producer output
+matrices $O_1,\ldots,O_t$ of the same shape, and a one-hot selector $s$,
+with $t<q$. For a column-dimension challenge $\rho$, enforce the
+projection auxiliaries $p_j=O_j\rho$, $m_j=s_jp_j$, and
+$I\rho=\sum_jm_j$ using a fresh uniform $\rho$. If
+$I\ne O_{j^*}$ for the selected $j^*$, acceptance has probability
+at most $1/q$.
+\end{lemma}
+\begin{proof}
+The exact ties reduce the vector equality to
+$(I-O_{j^*})\rho=0$. A fixed nonzero row vanishes with probability
+$1/q$; accepting all rows implies accepting that row. A per-row union
+bound is also valid, but unnecessary for this single matrix relation.
+\end{proof}
+
+\paragraph{Identity extensions.}
+For the supported residual profile, zero attention output weights and
+zero expert down weights force both residual contributions to zero,
+so the output is the input. With canonical fixed-point remainders,
+a zero product gives zero kept output. Completeness additionally
+requires satisfiable normalization, activation, and softmax claims at
+the intermediate values. In particular active normalization widths
+must be positive, its denominator bounds must hold, and public tables
+must contain the required keys. Intermediate lookup values need not
+be zero. Subject to these profile conditions, assigning their valid
+claim witnesses establishes an identity extension. Its entire padded
+trace still incurs cost; no zero-cost depth-hiding claim follows.
+
+\begin{proposition}[Composition on shared model variables]
+Fix a public profile and cap-shaped claim graph. Suppose each node
+certifies its declared relation with error at most $\epsilon_v$, every
+edge uses identical producer/consumer words or a proved private-wiring
+relation, and every use of a model dimension or selector shares its
+committed value. Enforce all profile compatibility equations and all
+necessary positivity and integer lifting conditions. Then the graph
+certifies the conjunction of those relations with error at most
+$\epsilon_{\rm arg}+\sum_v\epsilon_v$, counting shared checks once.
+\end{proposition}
+\begin{proof}
+Exclude the underlying argument/commitment failure and the union of
+local false-acceptance events. Every node relation then holds on one
+common witness. Exact ties make their interfaces agree, so their
+conjunction is the declared graph relation. Shared indicators ensure
+one compatible architecture rather than independently chosen local
+shapes. No independence of the error events is required. This
+proposition does not discharge a missing per-operation lemma: the
+public profile must supply the relations and bounds to which it is
+applied.
+\end{proof}

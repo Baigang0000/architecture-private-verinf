@@ -1,0 +1,3 @@
+# Only native_bridge / VerInf's actual challenge hashing needs this package.
+# The standalone gate, T9, catalog and normalization tests use stdlib only.
+blake3==1.0.11

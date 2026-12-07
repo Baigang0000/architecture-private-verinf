@@ -1,0 +1,112 @@
+\subsection{Exact private reads of challenge-dependent prefix tables}
+\label{sec:exact-private-reads}
+
+We prove $R_e=P[s_e]$ for private positions $s_e$ fixed in round~1
+and a table $P$ uniquely determined by round-1 data and the operation
+challenge. The table and claimed read values are committed in round~2.
+
+\paragraph{Why a known projection is insufficient.}
+The table is fixed by round-1 data and the operation challenge,
+but a claimed read vector is a new round-2 witness. A projection chosen
+in that same challenge does not bind this freely chosen vector.
+After seeing a projection $v$, a prover may add a nonzero vector
+in $\ker(v^\top)$ to the claimed read. When that vector is not
+orthogonal to the weight projection, it changes the downstream product.
+Thus membership of $(s,v^\top R)$ alone does not imply $R=P[s]$.
+
+An exact switching network routes every address together with its
+full payload. The honest routing places queries after their source;
+adjacent equality constraints then bind each query to that source.
+This construction uses the existing commitment/challenge schedule.
+
+\paragraph{Records and commitment phases.}
+Let $P[0],\ldots,P[T]\in\mathbb F^d$ be a table uniquely determined
+by enforced linear recurrences after the operation challenge, and let
+$s_1,\ldots,s_R$ be private round-1 read positions. The T9 application
+uses $R=E_{\max}+1$ boundary reads; repeated positions represent empty
+expert blocks. Form records $(a,u,v)$ consisting of:
+\[
+ (j,0,P[j])\quad(0\leq j\leq T),\qquad
+ (s_e,1,R_e)\quad(1\leq e\leq R).
+\]
+Pad to $N=2^{\lceil\log_2(T+1+R)\rceil}$ with copies of
+$(0,0,P[0])$. Here $u=1$ marks a query, not a source. Dummy records
+duplicate a valid source, so they introduce no extra address or value.
+Assume $T<q$, so real source addresses are distinct field elements.
+
+Use a fixed bitonic switching topology. Its switch choices can sort
+the headers $(a,u)$ lexicographically, placing each source before all
+queries at that address. The topology depends only on $N$; switch
+bits, header wires, and header auxiliaries are committed in round~1.
+The table values, query values, and payload routing wires are committed
+in round~2. Switch choices depend only on the positions, not on $P$.
+The input position wires are tied to the existing committed boundaries;
+the input source payloads are tied to the enforced prefix table.
+
+\paragraph{Quadratic routing and read constraints.}
+At each switch with Boolean control $b$, route every header or payload
+coordinate $x,y$ through
+\[
+ z=b(y-x),\qquad x'=x+z,\qquad y'=y-z.
+\]
+Introduce a linear difference wire for $y-x$. This gives one quadratic
+product and three linear ties per coordinate. The same $b$ routes
+the address, query flag, and every payload coordinate. For the final
+records $(a_i,u_i,v_i)$, impose
+\[
+ u_0=0,\qquad
+ u_i(a_i-a_{i-1})=0,\qquad
+ u_i(v_{i,k}-v_{i-1,k})=0
+ \quad(i\geq1,\ 1\leq k\leq d).
+\]
+Boolean query flags follow from the Boolean switches and the fixed
+Boolean input flags. All constraints have degree at most two.
+No probabilistic projection or lookup is used for these reads.
+
+\begin{lemma}[Exact read binding]
+\label{lem:exact-private-reads}
+If the routing and adjacency constraints hold, every input query
+satisfies $s_e\in\{0,\ldots,T\}$ and $R_e=P[s_e]$ over the field.
+Conversely, all valid reads admit a satisfying routing witness, including
+repeated positions and endpoint reads. The public layout is independent
+of the read positions and table contents.
+\end{lemma}
+\begin{proof}
+A Boolean switch is either identity or transposition, so the complete
+network permutes whole records exactly. Consider any final query.
+It is not at position zero. Its adjacency constraints equate its
+address and full payload to the preceding record. Following a chain
+of queries strictly decreases the position and therefore reaches a
+source. Every source is an original table row or an exact copy of
+row zero. Thus the query equals a valid source at the same address.
+Exact permutation carries this equality back to the original query.
+For completeness, a bitonic topology can sort the headers, putting
+sources before queries at each address; correct query values then
+satisfy the adjacent ties. Soundness does not require proving
+that the final records are sorted: the acyclic equality chains suffice.
+All wires and constraints are allocated from public $T,R,d$ alone.
+\end{proof}
+
+\paragraph{Cost and consequence for T9.}
+Writing $N=2^k$, the bitonic topology has $k(k+1)/2$ stages and
+$J=Nk(k+1)/4$ switches. There are $J$ Boolean switch checks,
+$(d+2)J$ routing products, and $(N-1)(d+1)$ adjacency products,
+plus the stated linear ties and input bindings. This is
+$O((T+R)(d+1)\log^2(T+R))$ constraints and witness slots.
+The underlying topology is the classical bitonic sorting network
+(Batcher, 1968, \emph{Sorting Networks and Their Applications},
+doi:10.1145/1468075.1468121). This is an alternative to
+$O(RTd)$ one-hot reads, not an assertion that it is cheaper at every
+finite shape. A public shape-based choice can select either exact
+implementation without leaking hidden boundaries.
+
+Use the same exact reader for the gate/up prefix over sorted inputs
+and the down prefix over sorted Hadamard outputs. It adds no read-specific
+statistical error beyond the underlying constraint argument and does
+not require another commitment/challenge round. The remaining T9
+permutation and matrix checks still need their own soundness terms.
+
+The complete three-product composition, including the router interface,
+fixed-point remainders, no-wrap bounds, and the permutation error ledger,
+is proved in Section~\ref{sec:t9-complete}. This reader lemma alone
+certifies only its stated table-read relation.

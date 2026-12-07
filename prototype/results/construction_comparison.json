@@ -1,0 +1,671 @@
+{
+  "date": "2026-12-06",
+  "python": "3.14.2",
+  "platform": "Windows-11-10.0.26200-SP0",
+  "source_sha256": {
+    "compare_constructions.py": "789e5b3132c1745b2870287dd0e03c9c77bdd4e2606908390b8dca88cbcd2888",
+    "padded_dense.py": "07059e16aea839892811866134ba7fe1858aa580118d7575b1d3c4dcee341cdf",
+    "blake3_circuit.py": "3f8abf6eb5ce4fd2742845d5fae4d1884ebc4f4b8ad284cad64167c27ac00848",
+    "budget_reference.py": "482e2b8647ac59183c8fb8cf2b07f7030add046c9e954c4be304643ae014eded"
+  },
+  "section_6_assessment": "sufficient conditional design for experiments; not a demonstrated faster ZK backend",
+  "proof_composition": "two-stage cached certificate plus executions; not recursive proof aggregation",
+  "hash_gadget": {
+    "node": {
+      "input_boolean": 544,
+      "addition_boolean": 22176,
+      "addition_linear": 672,
+      "xor_quadratic": 14848,
+      "compressions": 2,
+      "constraints": 38240,
+      "core_constraints": 37696,
+      "witness_wires": 37568,
+      "assumption": "unoptimized BLAKE3 bit gadget; excludes path muxes, pins and interpreter"
+    },
+    "code_leaf": {
+      "input_boolean": 384,
+      "addition_boolean": 11088,
+      "addition_linear": 336,
+      "xor_quadratic": 7424,
+      "compressions": 1,
+      "constraints": 19232,
+      "core_constraints": 18848,
+      "witness_wires": 18896,
+      "assumption": "unoptimized BLAKE3 bit gadget; excludes path muxes, pins and interpreter"
+    },
+    "word_leaf": {
+      "input_boolean": 352,
+      "addition_boolean": 11088,
+      "addition_linear": 336,
+      "xor_quadratic": 7424,
+      "compressions": 1,
+      "constraints": 19200,
+      "core_constraints": 18848,
+      "witness_wires": 18864,
+      "assumption": "unoptimized BLAKE3 bit gadget; excludes path muxes, pins and interpreter"
+    }
+  },
+  "families": [
+    {
+      "name": "crossed-small",
+      "admitted_family": [
+        [
+          2,
+          8
+        ],
+        [
+          8,
+          2
+        ]
+      ],
+      "coordinate_caps": {
+        "layers": 8,
+        "width": 8
+      },
+      "common_budget": 878,
+      "coordinate_envelope_scalar_instructions": 3374,
+      "scalar_instruction_reduction": 3.8428246013667424,
+      "same_public_layout_for_family": true,
+      "budget_layout": {
+        "steps": 878,
+        "registers": 8,
+        "model_roots": 3,
+        "program_path": 10,
+        "memory_path": 12,
+        "memory_words": 4096,
+        "hash_node_calls_per_step": 34
+      },
+      "budget_private_hash_gadget": {
+        "step_internal_node_hashes": 29852,
+        "step_leaf_hashes": 2634,
+        "step_hash_core_constraints": 1174946624,
+        "hash_calls_even_if_every_hash_cost_one_constraint": 32486,
+        "scope": "specified unoptimized BLAKE3 circuit, step hashes only; no universal lower bound",
+        "excluded": [
+          "input/output binding",
+          "initial/final authentication",
+          "path muxes",
+          "interpreter and live ranges",
+          "word canonicality",
+          "model setup/bridge",
+          "ZK protocol overhead"
+        ]
+      },
+      "cases": [
+        {
+          "architecture": {
+            "layers": 2,
+            "width": 8
+          },
+          "actual_scalar_instructions": 878,
+          "output_matches_both_references": true,
+          "padding_fused": {
+            "witness_field_slots": 3360,
+            "linear_constraints": 945,
+            "quadratic_scalar_constraints": 2264,
+            "linear_nonzero_coefficients": 5376,
+            "encoded_rows": 448,
+            "row_width": 8,
+            "range_method": "bit decomposition; native table lookups may cost differently",
+            "scope": "arithmetic/padding/chaining/ranges; excludes cached model/weight binding",
+            "total_scalar_constraints": 3209
+          },
+          "fused_saving": {
+            "field_slots": 64,
+            "linear_ties": 64
+          },
+          "budget_check_hash_queries_by_byte_length": {
+            "44": 1758,
+            "48": 878,
+            "68": 29877
+          },
+          "reference_cpu_measurements": {
+            "budget_setup_and_transparent_registration_seconds": 0.03361569996923208,
+            "padding_matrix_preparation_seconds": 0.00012509990483522415,
+            "budget_witness_generation": {
+              "median_seconds": 0.03747570002451539,
+              "samples_seconds": [
+                0.03747570002451539,
+                0.04048480000346899,
+                0.03083540010266006
+              ]
+            },
+            "budget_witness_checking": {
+              "median_seconds": 0.08879399998113513,
+              "samples_seconds": [
+                0.08928140019997954,
+                0.08435289980843663,
+                0.08879399998113513
+              ]
+            },
+            "padding_witness_generation": {
+              "median_seconds": 0.00023939996026456356,
+              "samples_seconds": [
+                0.0002570000942796469,
+                0.00023939996026456356,
+                0.00023199990391731262
+              ]
+            },
+            "padding_constraint_checking": {
+              "median_seconds": 0.004776000045239925,
+              "samples_seconds": [
+                0.004776000045239925,
+                0.0048865999560803175,
+                0.004291399847716093
+              ]
+            },
+            "budget_trace_peak_python_allocation_bytes": 1842708,
+            "padding_trace_peak_python_allocation_bytes": 4844,
+            "scope": "transparent Python CPU references; not ZK speed/size/memory comparisons"
+          },
+          "hash_gadget_constraints_over_padding_constraints": 366141.0483016516,
+          "uniform_hash_constraint_price_needed_to_fit_padding_before_other_costs": 0.09878101335960106,
+          "padding_ligero_arithmetic_subsystem": {
+            "prove_seconds": 0.48192589986138046,
+            "verify_seconds": 0.09894349984824657,
+            "status": "accepted by existing CPU Ligero; arithmetic subsystem only"
+          }
+        },
+        {
+          "architecture": {
+            "layers": 8,
+            "width": 2
+          },
+          "actual_scalar_instructions": 272,
+          "output_matches_both_references": true,
+          "padding_fused": {
+            "witness_field_slots": 3360,
+            "linear_constraints": 945,
+            "quadratic_scalar_constraints": 2264,
+            "linear_nonzero_coefficients": 5376,
+            "encoded_rows": 448,
+            "row_width": 8,
+            "range_method": "bit decomposition; native table lookups may cost differently",
+            "scope": "arithmetic/padding/chaining/ranges; excludes cached model/weight binding",
+            "total_scalar_constraints": 3209
+          },
+          "fused_saving": {
+            "field_slots": 64,
+            "linear_ties": 64
+          },
+          "budget_check_hash_queries_by_byte_length": {
+            "44": 1758,
+            "48": 878,
+            "68": 29877
+          },
+          "reference_cpu_measurements": {
+            "budget_setup_and_transparent_registration_seconds": 0.02274119993671775,
+            "padding_matrix_preparation_seconds": 2.8499867767095566e-05,
+            "budget_witness_generation": {
+              "median_seconds": 0.03494210005737841,
+              "samples_seconds": [
+                0.03494210005737841,
+                0.032925899839028716,
+                0.03851850004866719
+              ]
+            },
+            "budget_witness_checking": {
+              "median_seconds": 0.08844789979048073,
+              "samples_seconds": [
+                0.08844789979048073,
+                0.0806464001070708,
+                0.09116670000366867
+              ]
+            },
+            "padding_witness_generation": {
+              "median_seconds": 0.00038870004937052727,
+              "samples_seconds": [
+                0.00038870004937052727,
+                0.00034989998675882816,
+                0.00041660014539957047
+              ]
+            },
+            "padding_constraint_checking": {
+              "median_seconds": 0.004185799974948168,
+              "samples_seconds": [
+                0.004185799974948168,
+                0.004159800009801984,
+                0.004348000045865774
+              ]
+            },
+            "budget_trace_peak_python_allocation_bytes": 1837116,
+            "padding_trace_peak_python_allocation_bytes": 2920,
+            "scope": "transparent Python CPU references; not ZK speed/size/memory comparisons"
+          },
+          "hash_gadget_constraints_over_padding_constraints": 366141.0483016516,
+          "uniform_hash_constraint_price_needed_to_fit_padding_before_other_costs": 0.09878101335960106,
+          "padding_ligero_arithmetic_subsystem": {
+            "prove_seconds": 0.41116790007799864,
+            "verify_seconds": 0.10823270003311336,
+            "status": "accepted by existing CPU Ligero; arithmetic subsystem only"
+          }
+        }
+      ],
+      "unmeasured": {
+        "budget_zk_setup_seconds": null,
+        "budget_zk_prove_seconds": null,
+        "budget_zk_verify_seconds": null,
+        "budget_zk_proof_bytes": null,
+        "native_verinf_performance": null,
+        "certificate_bridge_cost": null
+      }
+    },
+    {
+      "name": "nested-small",
+      "admitted_family": [
+        [
+          2,
+          4
+        ],
+        [
+          4,
+          8
+        ]
+      ],
+      "coordinate_caps": {
+        "layers": 4,
+        "width": 8
+      },
+      "common_budget": 1710,
+      "coordinate_envelope_scalar_instructions": 1710,
+      "scalar_instruction_reduction": 1.0,
+      "same_public_layout_for_family": true,
+      "budget_layout": {
+        "steps": 1710,
+        "registers": 8,
+        "model_roots": 3,
+        "program_path": 11,
+        "memory_path": 13,
+        "memory_words": 8192,
+        "hash_node_calls_per_step": 37
+      },
+      "budget_private_hash_gadget": {
+        "step_internal_node_hashes": 63270,
+        "step_leaf_hashes": 5130,
+        "step_hash_core_constraints": 2481716160,
+        "hash_calls_even_if_every_hash_cost_one_constraint": 68400,
+        "scope": "specified unoptimized BLAKE3 circuit, step hashes only; no universal lower bound",
+        "excluded": [
+          "input/output binding",
+          "initial/final authentication",
+          "path muxes",
+          "interpreter and live ranges",
+          "word canonicality",
+          "model setup/bridge",
+          "ZK protocol overhead"
+        ]
+      },
+      "cases": [
+        {
+          "architecture": {
+            "layers": 2,
+            "width": 4
+          },
+          "actual_scalar_instructions": 250,
+          "output_matches_both_references": true,
+          "padding_fused": {
+            "witness_field_slots": 1680,
+            "linear_constraints": 465,
+            "quadratic_scalar_constraints": 1132,
+            "linear_nonzero_coefficients": 2676,
+            "encoded_rows": 224,
+            "row_width": 8,
+            "range_method": "bit decomposition; native table lookups may cost differently",
+            "scope": "arithmetic/padding/chaining/ranges; excludes cached model/weight binding",
+            "total_scalar_constraints": 1597
+          },
+          "fused_saving": {
+            "field_slots": 32,
+            "linear_ties": 32
+          },
+          "budget_check_hash_queries_by_byte_length": {
+            "44": 3422,
+            "48": 1710,
+            "68": 63297
+          },
+          "reference_cpu_measurements": {
+            "budget_setup_and_transparent_registration_seconds": 0.05588899995200336,
+            "padding_matrix_preparation_seconds": 2.6399968191981316e-05,
+            "budget_witness_generation": {
+              "median_seconds": 0.0617255000397563,
+              "samples_seconds": [
+                0.0617255000397563,
+                0.06757010007277131,
+                0.06026450009085238
+              ]
+            },
+            "budget_witness_checking": {
+              "median_seconds": 0.18969489983282983,
+              "samples_seconds": [
+                0.18969489983282983,
+                0.1829244999680668,
+                0.19403540017083287
+              ]
+            },
+            "padding_witness_generation": {
+              "median_seconds": 0.00012079998850822449,
+              "samples_seconds": [
+                0.00014689983800053596,
+                0.00012079998850822449,
+                0.00011439993977546692
+              ]
+            },
+            "padding_constraint_checking": {
+              "median_seconds": 0.00154260010458529,
+              "samples_seconds": [
+                0.00154260010458529,
+                0.0014528001192957163,
+                0.0016644001007080078
+              ]
+            },
+            "budget_trace_peak_python_allocation_bytes": 3618656,
+            "padding_trace_peak_python_allocation_bytes": 2036,
+            "scope": "transparent Python CPU references; not ZK speed/size/memory comparisons"
+          },
+          "hash_gadget_constraints_over_padding_constraints": 1553986.3243581716,
+          "uniform_hash_constraint_price_needed_to_fit_padding_before_other_costs": 0.02334795321637427,
+          "padding_ligero_arithmetic_subsystem": {
+            "prove_seconds": 0.21793129993602633,
+            "verify_seconds": 0.048633899772539735,
+            "status": "accepted by existing CPU Ligero; arithmetic subsystem only"
+          }
+        },
+        {
+          "architecture": {
+            "layers": 4,
+            "width": 8
+          },
+          "actual_scalar_instructions": 1710,
+          "output_matches_both_references": true,
+          "padding_fused": {
+            "witness_field_slots": 1680,
+            "linear_constraints": 465,
+            "quadratic_scalar_constraints": 1132,
+            "linear_nonzero_coefficients": 2676,
+            "encoded_rows": 224,
+            "row_width": 8,
+            "range_method": "bit decomposition; native table lookups may cost differently",
+            "scope": "arithmetic/padding/chaining/ranges; excludes cached model/weight binding",
+            "total_scalar_constraints": 1597
+          },
+          "fused_saving": {
+            "field_slots": 32,
+            "linear_ties": 32
+          },
+          "budget_check_hash_queries_by_byte_length": {
+            "44": 3422,
+            "48": 1710,
+            "68": 63297
+          },
+          "reference_cpu_measurements": {
+            "budget_setup_and_transparent_registration_seconds": 0.061891800025478005,
+            "padding_matrix_preparation_seconds": 6.7500164732337e-05,
+            "budget_witness_generation": {
+              "median_seconds": 0.06906480016186833,
+              "samples_seconds": [
+                0.06906480016186833,
+                0.061493700137361884,
+                0.07190939993597567
+              ]
+            },
+            "budget_witness_checking": {
+              "median_seconds": 0.17736059986054897,
+              "samples_seconds": [
+                0.18159940000623465,
+                0.16960030002519488,
+                0.17736059986054897
+              ]
+            },
+            "padding_witness_generation": {
+              "median_seconds": 0.00024649989791214466,
+              "samples_seconds": [
+                0.00022990000434219837,
+                0.00024649989791214466,
+                0.0002514999359846115
+              ]
+            },
+            "padding_constraint_checking": {
+              "median_seconds": 0.0025633000768721104,
+              "samples_seconds": [
+                0.002792099956423044,
+                0.0025633000768721104,
+                0.002549299970269203
+              ]
+            },
+            "budget_trace_peak_python_allocation_bytes": 3633990,
+            "padding_trace_peak_python_allocation_bytes": 2660,
+            "scope": "transparent Python CPU references; not ZK speed/size/memory comparisons"
+          },
+          "hash_gadget_constraints_over_padding_constraints": 1553986.3243581716,
+          "uniform_hash_constraint_price_needed_to_fit_padding_before_other_costs": 0.02334795321637427,
+          "padding_ligero_arithmetic_subsystem": {
+            "prove_seconds": 0.22886830009520054,
+            "verify_seconds": 0.05268449988216162,
+            "status": "accepted by existing CPU Ligero; arithmetic subsystem only"
+          }
+        }
+      ],
+      "unmeasured": {
+        "budget_zk_setup_seconds": null,
+        "budget_zk_prove_seconds": null,
+        "budget_zk_verify_seconds": null,
+        "budget_zk_proof_bytes": null,
+        "native_verinf_performance": null,
+        "certificate_bridge_cost": null
+      }
+    },
+    {
+      "name": "crossed-medium",
+      "admitted_family": [
+        [
+          4,
+          16
+        ],
+        [
+          16,
+          4
+        ]
+      ],
+      "coordinate_caps": {
+        "layers": 16,
+        "width": 16
+      },
+      "common_budget": 6486,
+      "coordinate_envelope_scalar_instructions": 25686,
+      "scalar_instruction_reduction": 3.9602220166512487,
+      "same_public_layout_for_family": true,
+      "budget_layout": {
+        "steps": 6486,
+        "registers": 8,
+        "model_roots": 3,
+        "program_path": 13,
+        "memory_path": 15,
+        "memory_words": 32768,
+        "hash_node_calls_per_step": 43
+      },
+      "budget_private_hash_gadget": {
+        "step_internal_node_hashes": 278898,
+        "step_leaf_hashes": 19458,
+        "step_hash_core_constraints": 10880083392,
+        "hash_calls_even_if_every_hash_cost_one_constraint": 298356,
+        "scope": "specified unoptimized BLAKE3 circuit, step hashes only; no universal lower bound",
+        "excluded": [
+          "input/output binding",
+          "initial/final authentication",
+          "path muxes",
+          "interpreter and live ranges",
+          "word canonicality",
+          "model setup/bridge",
+          "ZK protocol overhead"
+        ]
+      },
+      "cases": [
+        {
+          "architecture": {
+            "layers": 4,
+            "width": 16
+          },
+          "actual_scalar_instructions": 6486,
+          "output_matches_both_references": true,
+          "padding_fused": {
+            "witness_field_slots": 15424,
+            "linear_constraints": 3681,
+            "quadratic_scalar_constraints": 9008,
+            "linear_nonzero_coefficients": 27648,
+            "encoded_rows": 1984,
+            "row_width": 8,
+            "range_method": "bit decomposition; native table lookups may cost differently",
+            "scope": "arithmetic/padding/chaining/ranges; excludes cached model/weight binding",
+            "total_scalar_constraints": 12689
+          },
+          "fused_saving": {
+            "field_slots": 256,
+            "linear_ties": 256
+          },
+          "budget_check_hash_queries_by_byte_length": {
+            "44": 12974,
+            "48": 6486,
+            "68": 278929
+          },
+          "reference_cpu_measurements": {
+            "budget_setup_and_transparent_registration_seconds": 0.25636389991268516,
+            "padding_matrix_preparation_seconds": 0.0009190000128000975,
+            "budget_witness_generation": {
+              "median_seconds": 0.26911229989491403,
+              "samples_seconds": [
+                0.22687890008091927,
+                0.287223800085485,
+                0.26911229989491403
+              ]
+            },
+            "budget_witness_checking": {
+              "median_seconds": 0.7063621000852436,
+              "samples_seconds": [
+                0.7573631999548525,
+                0.690100000007078,
+                0.7063621000852436
+              ]
+            },
+            "padding_witness_generation": {
+              "median_seconds": 0.0023801999632269144,
+              "samples_seconds": [
+                0.0022333001252263784,
+                0.0023801999632269144,
+                0.0023928999435156584
+              ]
+            },
+            "padding_constraint_checking": {
+              "median_seconds": 0.014666700037196279,
+              "samples_seconds": [
+                0.014821500051766634,
+                0.014526400016620755,
+                0.014666700037196279
+              ]
+            },
+            "budget_trace_peak_python_allocation_bytes": 14125042,
+            "padding_trace_peak_python_allocation_bytes": 15036,
+            "scope": "transparent Python CPU references; not ZK speed/size/memory comparisons"
+          },
+          "hash_gadget_constraints_over_padding_constraints": 857442.1461108046,
+          "uniform_hash_constraint_price_needed_to_fit_padding_before_other_costs": 0.04252972958479132,
+          "padding_ligero_arithmetic_subsystem": {
+            "prove_seconds": 1.846553900046274,
+            "verify_seconds": 0.3894789998885244,
+            "status": "accepted by existing CPU Ligero; arithmetic subsystem only"
+          }
+        },
+        {
+          "architecture": {
+            "layers": 16,
+            "width": 4
+          },
+          "actual_scalar_instructions": 1818,
+          "output_matches_both_references": true,
+          "padding_fused": {
+            "witness_field_slots": 15424,
+            "linear_constraints": 3681,
+            "quadratic_scalar_constraints": 9008,
+            "linear_nonzero_coefficients": 27648,
+            "encoded_rows": 1984,
+            "row_width": 8,
+            "range_method": "bit decomposition; native table lookups may cost differently",
+            "scope": "arithmetic/padding/chaining/ranges; excludes cached model/weight binding",
+            "total_scalar_constraints": 12689
+          },
+          "fused_saving": {
+            "field_slots": 256,
+            "linear_ties": 256
+          },
+          "budget_check_hash_queries_by_byte_length": {
+            "44": 12974,
+            "48": 6486,
+            "68": 278929
+          },
+          "reference_cpu_measurements": {
+            "budget_setup_and_transparent_registration_seconds": 0.21701120003126562,
+            "padding_matrix_preparation_seconds": 0.00011659995652735233,
+            "budget_witness_generation": {
+              "median_seconds": 0.2558258001226932,
+              "samples_seconds": [
+                0.2558258001226932,
+                0.25960140000097454,
+                0.2527908000629395
+              ]
+            },
+            "budget_witness_checking": {
+              "median_seconds": 0.6888063000515103,
+              "samples_seconds": [
+                0.6888063000515103,
+                0.6204351999331266,
+                0.7695846001151949
+              ]
+            },
+            "padding_witness_generation": {
+              "median_seconds": 0.003401299938559532,
+              "samples_seconds": [
+                0.003401299938559532,
+                0.002294100122526288,
+                0.003474300028756261
+              ]
+            },
+            "padding_constraint_checking": {
+              "median_seconds": 0.01931079989299178,
+              "samples_seconds": [
+                0.01966540003195405,
+                0.014532600063830614,
+                0.01931079989299178
+              ]
+            },
+            "budget_trace_peak_python_allocation_bytes": 14093142,
+            "padding_trace_peak_python_allocation_bytes": 9040,
+            "scope": "transparent Python CPU references; not ZK speed/size/memory comparisons"
+          },
+          "hash_gadget_constraints_over_padding_constraints": 857442.1461108046,
+          "uniform_hash_constraint_price_needed_to_fit_padding_before_other_costs": 0.04252972958479132,
+          "padding_ligero_arithmetic_subsystem": {
+            "prove_seconds": 1.8011581001337618,
+            "verify_seconds": 0.4206666999962181,
+            "status": "accepted by existing CPU Ligero; arithmetic subsystem only"
+          }
+        }
+      ],
+      "unmeasured": {
+        "budget_zk_setup_seconds": null,
+        "budget_zk_prove_seconds": null,
+        "budget_zk_verify_seconds": null,
+        "budget_zk_proof_bytes": null,
+        "native_verinf_performance": null,
+        "certificate_bridge_cost": null
+      }
+    }
+  ],
+  "decision": "retain padding as implementation baseline; scalar private Merkle-RAM is not a cost-competitive candidate in these circuit counts",
+  "limits": [
+    "toy dense arithmetic, not LLMs",
+    "same locally admitted family; model-policy proofs excluded on both sides",
+    "padding uses bit ranges, not native table settlement",
+    "budget hash gadget unoptimized; different backends can change its cost",
+    "CPU witness times do not establish a ZK speedup",
+    "full-model GPU evaluation requires native integration"
+  ]
+}

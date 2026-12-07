@@ -1,0 +1,184 @@
+\subsection{Security experiment and simulation argument}
+\label{sec:security-details}
+
+\begin{definition}[Public information and architecture privacy]
+Fix the public profile, envelope or sampled cap, context length,
+argument parameters, and permitted input/output information; denote
+this non-commitment information by $p$. Two admissible witnesses
+$w_0,w_1$ may differ in architecture, weights, and private execution
+data, but must satisfy the relation with the same $p$.
+Let $\mathsf{View}(p,w_b)$ include all public commitment roots and
+proof messages, and any observable metadata. Architecture privacy
+requires that, for every efficient distinguisher $D$,
+\[
+ \left|\Pr[D(\mathsf{View}(p,w_0))=1]
+       -\Pr[D(\mathsf{View}(p,w_1))=1]\right|
+ \leq \epsilon_{\rm priv}.
+\]
+The probabilities include fresh private commitment/proof randomness
+and verifier coins. This definition compares equal permitted public
+information; it does not claim that model-dependent outputs themselves
+hide the model. For a lifecycle of proofs, use the joint view and the
+corresponding adaptive multi-theorem guarantees.
+\end{definition}
+
+\begin{lemma}[Commitments and proof simulation]
+\label{lem:privacy-hybrid}
+Suppose the joint public roots $C_b$ for $w_b$ are computationally
+indistinguishable with error $\epsilon_{\rm hide}$ at the same public
+layout. Suppose there is one efficient simulator $\mathsf{Sim}$ such
+that, for each $b$, the joint distribution of roots and proof messages
+is within computational distinguishing error $\epsilon_{{\rm zk},b}$
+of $(C_b,\mathsf{Sim}(p,C_b))$. If all additional metadata is a
+function of $p$, then architecture privacy holds with
+\[
+ \epsilon_{\rm priv}\leq
+ \epsilon_{{\rm zk},0}+\epsilon_{\rm hide}+\epsilon_{{\rm zk},1}.
+\]
+\end{lemma}
+\begin{proof}
+Replace the world-zero proof by its simulated proof, paying
+$\epsilon_{{\rm zk},0}$. Replace $C_0$ by $C_1$ while running the same
+simulator on the supplied roots. Any efficient distinguisher for this
+step would distinguish the root distributions by composing itself
+with that efficient simulator, so the step costs at most
+$\epsilon_{\rm hide}$. Finally replace the simulated world-one proof
+by the real proof, paying $\epsilon_{{\rm zk},1}$. Public metadata is
+identical in all hybrids. The triangle inequality proves the bound.
+The same argument applies to a joint lifecycle simulator and joint
+commitment-hiding experiment.
+\end{proof}
+
+This proves Theorem~\ref{thm:zk} under its stated assumptions. Hiding
+is a property of the complete commitment protocol and its private
+randomness, not a consequence of collision resistance. Reusing a
+deterministic seed or publishing a model-dependent row count is outside
+these hypotheses. For a persistent encoded block, openings from all
+linked proofs must satisfy that block's cumulative confidentiality
+budget; a per-proof opening bound is not a lifecycle bound.
+
+\paragraph{Challenge order and soundness accounting.}
+The algebraic statements condition on a round-1 witness fixed before
+the operation challenges. Every round-2 projection, prefix, tuple key,
+or other folded object must be uniquely tied to that witness and those
+challenges. Later combination and audit challenges must bind the
+messages they check. The algebraic proofs use independent uniform coins.
+Ordinary secret-key PRF security gives no reduction for expansion keyed
+by a public seed; such an instantiation requires a separate argument.
+These arguments give interactive, per-attempt errors; they do not by
+themselves prove Fiat--Shamir security or a grinding bound.
+
+Let $n_{\rm mm}$ count ordinary product checks outside T9,
+$n_{\rm row}$ count row-projection checks, and $\mathcal L$ index the
+T9 layers, with $T_\ell$ token rows in layer $\ell$. Let
+$\epsilon_{\rm arg}$ bound argument/commitment failures and
+$\epsilon_{\rm coins}=0$ in the proved uniform-coin model. A nonzero
+coin-instantiation term requires a separate reduction; it cannot be
+supplied by ordinary PRF security with a revealed key.
+Let $\epsilon_{\rm lookup}$ include all range, activation,
+and other lookup failures, excluding the permutation checks already
+charged inside T9. A conservative composition ledger is
+\[
+ \epsilon_{\rm arg}+\epsilon_{\rm coins}
+ +n_{\rm mm}\delta+(\delta+1/q)+n_{\rm row}/q
+ +\sum_{\ell\in\mathcal L}(7T_\ell+7)/q
+ +\epsilon_{\rm lookup}.
+\]
+Omit the batched-mask term when no masks are used. Exact algebraic
+constraints add no separate term beyond $\epsilon_{\rm arg}$.
+Shared checks are counted once; any unshared router, output-binding,
+or other probabilistic subargument must be included in the appropriate
+term. A numerical security target requires actual query counts and
+backend parameters, rather than the field size alone.
+
+\subsection{Exact geometric leakage and repeated releases}
+\label{sec:geo-leakage-proof}
+
+On buckets $0,\ldots,B$, define the clipped geometric channel by
+\[
+ D_i(j)=
+ \begin{cases}
+ 0,&j<i,\\
+ (1-\alpha)\alpha^{j-i},&i\leq j<B,\\
+ \alpha^{B-i},&j=B,
+ \end{cases}
+ \qquad 0<\alpha<1.
+\]
+The cap atom includes the entire overshoot tail. At $i=B$ the
+distribution is the point mass at $B$.
+
+\begin{lemma}[One coordinate and repeated independent releases]
+\label{lem:geo-exact-main}
+For $i<j\leq B$, put $k=j-i$. Then
+\[
+ \mathrm{TV}(D_i,D_j)=1-\alpha^k,\qquad
+ \mathrm{TV}(D_i^{\otimes n},D_j^{\otimes n})=1-\alpha^{kn}.
+\]
+\end{lemma}
+\begin{proof}
+For every $y\geq j$, including $y=B$, the probabilities obey
+$D_i(y)=\alpha^kD_j(y)$. The total common mass is therefore
+$\sum_y\min\{D_i(y),D_j(y)\}=\alpha^k$.
+The identity $\mathrm{TV}(P,Q)=1-\sum_y\min\{P(y),Q(y)\}$ proves
+the first claim. For $n$ independent draws the same ratio is
+$\alpha^{kn}$ on the common support $\{j,\ldots,B\}^n$; outside it
+only the lower-start distribution has mass. This proves the second
+claim. The event that some release is below $j$ attains the bound.
+\end{proof}
+
+For several independent coordinates, maximal coordinate couplings give
+the bound $1-\prod_e\alpha_e^{|i_e-j_e|}$. Equality holds when the
+two bucket vectors are coordinatewise ordered: on their common
+support the likelihood ratio is the constant product above.
+For crossed bucket vectors the expression remains an upper bound;
+equality is not asserted. A public compatibility map can only reduce
+TV by post-processing, as proved in the preceding sampling appendix.
+
+\begin{lemma}[Sampling plus conditional proof privacy]
+\label{lem:sampled-view}
+Let $P_0,P_1$ be the two public-shape distributions. Suppose that,
+for every shared shape, the complete proof views have a common
+simulator depending only on that shape and the same permitted public
+information, with simulation errors bounded by $\eta_0,\eta_1$.
+Then every efficient observer's distinguishing advantage is at most
+$\mathrm{TV}(P_0,P_1)+\eta_0+\eta_1$.
+\end{lemma}
+\begin{proof}
+Replace each world's conditional view by the common simulator. For
+the simulated worlds, write $a(s)\in[0,1]$ for the probability that
+the observer accepts the simulator's output at shape $s$. The
+difference is $|\sum_s(P_0(s)-P_1(s))a(s)|\leq\mathrm{TV}(P_0,P_1)$.
+The two simulation replacements add at most $\eta_0+\eta_1$.
+For repeated proofs at one sampled shape, simulate their joint view;
+do not replace this by independent resampling of the shape.
+\end{proof}
+
+\paragraph{Zero leakage forces the common cap.}
+On a single ordered bucket domain, a one-sided mechanism with the
+same release distribution for all inputs must publish $B$ always:
+the input $B$ can only publish $B$, and every other input has the
+same distribution. This conclusion concerns the raw bucket release.
+After a public compatibility map merges outputs, several raw caps
+may yield the same admissible published cap.
+
+\subsection{Explicit-trace layout bound}
+\label{sec:floor-details}
+
+For a public statement $x$, let $N(x)$ be the number of allocated
+field slots in its fixed explicit trace layout, and let
+$T(\mathcal M)$ count the trace cells required by the chosen
+representation after algebraic eliminations. The trace-committing
+assumption means that a complete honest encoding for $\mathcal M$
+places those cells in the allocated layout, without replacing them
+by a compressed or implicit representation. Completeness therefore
+gives $N(x)\geq T(\mathcal M)$ for every admissible model, hence
+$N(x)\geq\max_{\mathcal M\in A(x)}T(\mathcal M)$.
+
+The floor bounds explicit layout size. An implementation that writes
+every allocated cell spends $\Omega(N(x))$ time and explicit storage;
+this additional materialization premise is needed for the work bound.
+The proposition is not a lower bound on Merkle-root bytes, amortized
+online work with reusable precomputed blocks, compressed commitments,
+or a different execution representation. It also does not say that a
+rectangle of coordinate maxima is always optimal: the largest actual
+trace may be smaller than that rectangle.

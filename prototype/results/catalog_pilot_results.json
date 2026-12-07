@@ -1,0 +1,152 @@
+{
+  "catalog": "catalog_pilot.json",
+  "scope": "Illustrative Llama-2-style integration family; explicit synthetic prior, not recovered historical popularity data. Confirm checkpoint configs before real-weight runs.",
+  "results": [
+    {
+      "cap": "5/4",
+      "prior_entropy_bits": 1.0,
+      "leakage_bits": 1.0,
+      "groups": [
+        {
+          "indices": [
+            0
+          ],
+          "shape": [
+            4096,
+            11008,
+            32,
+            32,
+            32000,
+            1
+          ],
+          "mass": 0.5,
+          "cost": 6738149376,
+          "profile": "llama2-dense-mha-swiglu-rope10000-dh128",
+          "models": [
+            "Llama-2-style-7B"
+          ]
+        },
+        {
+          "indices": [
+            1
+          ],
+          "shape": [
+            5120,
+            13824,
+            40,
+            40,
+            32000,
+            1
+          ],
+          "mass": 0.5,
+          "cost": 13015449600,
+          "profile": "llama2-dense-mha-swiglu-rope10000-dh128",
+          "models": [
+            "Llama-2-style-13B"
+          ]
+        }
+      ]
+    },
+    {
+      "cap": "3/2",
+      "prior_entropy_bits": 1.0,
+      "leakage_bits": 1.0,
+      "groups": [
+        {
+          "indices": [
+            0
+          ],
+          "shape": [
+            4096,
+            11008,
+            32,
+            32,
+            32000,
+            1
+          ],
+          "mass": 0.5,
+          "cost": 6738149376,
+          "profile": "llama2-dense-mha-swiglu-rope10000-dh128",
+          "models": [
+            "Llama-2-style-7B"
+          ]
+        },
+        {
+          "indices": [
+            1
+          ],
+          "shape": [
+            5120,
+            13824,
+            40,
+            40,
+            32000,
+            1
+          ],
+          "mass": 0.5,
+          "cost": 13015449600,
+          "profile": "llama2-dense-mha-swiglu-rope10000-dh128",
+          "models": [
+            "Llama-2-style-13B"
+          ]
+        }
+      ]
+    },
+    {
+      "cap": "2",
+      "prior_entropy_bits": 1.0,
+      "leakage_bits": 0.0,
+      "groups": [
+        {
+          "indices": [
+            0,
+            1
+          ],
+          "shape": [
+            5120,
+            13824,
+            40,
+            40,
+            32000,
+            1
+          ],
+          "mass": 1.0,
+          "cost": 13015449600,
+          "profile": "llama2-dense-mha-swiglu-rope10000-dh128",
+          "models": [
+            "Llama-2-style-7B",
+            "Llama-2-style-13B"
+          ]
+        }
+      ]
+    },
+    {
+      "cap": "3",
+      "prior_entropy_bits": 1.0,
+      "leakage_bits": 0.0,
+      "groups": [
+        {
+          "indices": [
+            0,
+            1
+          ],
+          "shape": [
+            5120,
+            13824,
+            40,
+            40,
+            32000,
+            1
+          ],
+          "mass": 1.0,
+          "cost": 13015449600,
+          "profile": "llama2-dense-mha-swiglu-rope10000-dh128",
+          "models": [
+            "Llama-2-style-7B",
+            "Llama-2-style-13B"
+          ]
+        }
+      ]
+    }
+  ]
+}

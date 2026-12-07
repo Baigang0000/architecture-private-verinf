@@ -1,0 +1,8 @@
+{
+  "scope": "Illustrative Llama-2-style integration family; explicit synthetic prior, not recovered historical popularity data. Confirm checkpoint configs before real-weight runs.",
+  "shape_order": ["width", "ff_width", "query_heads", "layers", "vocabulary", "experts"],
+  "models": [
+    {"name": "Llama-2-style-7B", "shape": [4096,11008,32,32,32000,1], "prior_weight": 1, "public_profile": "llama2-dense-mha-swiglu-rope10000-dh128"},
+    {"name": "Llama-2-style-13B", "shape": [5120,13824,40,40,32000,1], "prior_weight": 1, "public_profile": "llama2-dense-mha-swiglu-rope10000-dh128"}
+  ]
+}

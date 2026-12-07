@@ -1,0 +1,105 @@
+﻿\section{Reusable Certificates and Budgeted Execution}
+\label{sec:budget}
+Coordinatewise maxima may combine dimensions that no admitted model
+attains simultaneously. An alternative is to fix a public execution
+budget and prove a private program's execution within it. We separate
+registration, which certifies that the program implements an allowed
+model, from execution, which certifies a request against that program.
+
+\subsection{Registration and execution relations}
+Fix a public policy $\Phi$, context $S$, and fixed instruction library.
+A budget $b$ determines the program length, execution length, register
+count, and power-of-two memory-bank capacity $n_b$, with $4n_b<q$.
+These capacities are public functions of the policy and budget. They
+must cover stored weights as well as active computation.
+
+\begin{definition}[Model registration]
+\label{def:registration}
+A registration statement contains $\Phi,S,b$ and fixed-capacity hiding
+commitments $\Gamma=(C_A,R_P,R_M)$ to architecture metadata, program,
+and raw weights. Its witness opens these commitments to architecture $A$,
+program $P$, and weight array $W$, respectively, and
+proves
+\[
+ P=\mathsf{Compile}_\Phi(A,S),\qquad
+ \mathsf{Valid}_\Phi(A,P,W)=1.
+\]
+The canonical compiler emits a typed straight-line program ending in
+HALT and padded with NOPs. Validity enforces the model grammar, primitive
+semantics, capacity bounds, and output convention. The verifier caches
+the certificate under the exact policy, budget, and model identity.
+\end{definition}
+
+The online relation executes this program for exactly $b$ steps on a
+fixed-register machine with four authenticated memory banks: immutable
+weights and inputs, and mutable workspace and outputs. If $R_I$ binds
+the request inputs and $Z_b$ is the zero-bank root, let $H$ denote the
+domain-separated internal-node hash and define the initial memory root
+\[
+ Q_0=H\bigl(H(R_M,R_I),H(Z_b,Z_b)\bigr).
+\]
+Each step authenticates its instruction at the public clock position,
+selects private operands and an opcode, and constrains the register and
+memory updates. A store authenticates both the old leaf and its
+replacement at the same address, and cannot modify an immutable bank.
+HALT must occur within the budget; subsequent NOPs preserve state.
+The final authenticated output satisfies the declared output predicate.
+Instructions, addresses, states, and halt time remain private.
+
+Appendix~\ref{app:budget} specifies the full relation, including
+quadratic selection constraints, neutral inputs to inactive table
+operations, and termination. Lemma~\ref{lem:budget-compiler} proves
+compilation correctness by induction over disjoint result locations,
+assuming correct expansions of the permitted primitives. If an existing
+weight commitment uses a different encoding, registration must also
+prove that it and $R_M$ contain the same weights.
+
+\begin{proposition}[Certificate--execution composition]
+\label{prop:budget-composition}
+Assume joint knowledge soundness of registration and execution proofs,
+binding typed commitments, collision-resistant authentication, and
+sound input/output binding. For one certificate and $N$ executions,
+let $\epsilon_{\rm model},\epsilon_{\rm exec,i}$ bound the respective
+argument failures, and let $\epsilon_H,\epsilon_{\rm bind}$ bound
+authentication and other commitment/input/output binding failures.
+The soundness error is at most
+\[
+ \epsilon_{\mathrm{model}}+\sum_{i=1}^N\epsilon_{\mathrm{exec},i}
+       +\epsilon_H+\epsilon_{\mathrm{bind}}.
+\]
+With joint hiding commitments, adaptive multi-theorem zero knowledge,
+and metadata determined by the permitted public information, models
+sharing the policy, budget, and public lifecycle have indistinguishable
+proof views.
+\end{proposition}
+\begin{proof}
+Extract the certified program and weights. Authentication fixes each
+fetched instruction and the initial memory; induction over authenticated
+transitions fixes the execution. A divergent accepted trace therefore
+violates an argument, binding, or authentication assumption. For privacy,
+simulate the proofs and replace the fixed-capacity commitments using
+hiding. Propositions~\ref{prop:budget-soundness} and
+\ref{prop:budget-privacy} give the complete arguments.
+\end{proof}
+
+\subsection{Cost of the alternative representation}
+Let $h_P=\lceil\log_2 b\rceil$ and $h_M=\log_2n_b+2$.
+The fixed relation uses one code authentication, one memory read, and
+one prospective update per step. If $c_H$ is the internal-node hash
+cost, $c_P,c_V$ are leaf costs, and $c_{\mathcal U}$ covers the fixed
+instruction and selection constraints, its constraint count is
+\[
+ Q_b=b\bigl[(h_P+2h_M)c_H+c_P+2c_V+c_{\mathcal U}\bigr]
+          +C_{\mathrm{in}}+C_{\mathrm{out}}.
+\]
+Here $C_{\rm in},C_{\rm out}$ cover input binding and final-output
+authentication. Let $C_{\rm model}$ be the one-time registration cost
+and $C_{\rm exec}$ the online cost per request.
+The additional authentication cost can outweigh savings from replacing
+coordinate caps by a common budget. Moreover, scalar execution can
+lose the envelope construction's matrix-level batching. The layout
+bound of Proposition~\ref{prop:floor} still applies in this representation.
+Registration amortizes as $C_{\mathrm{model}}/N+C_{\mathrm{exec}}$;
+relative savings require a positive online advantage large enough to
+cover the additional setup cost. Detailed accounting and the extension
+to a sampled public budget appear in Section~\ref{sec:budget-cost-details}.

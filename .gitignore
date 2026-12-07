@@ -1,0 +1,49 @@
+# Python and local environments
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+.build-python/
+
+# Rust and compiled artifacts
+target/
+.build-cargo/
+*.so
+*.dll
+*.exe
+
+# LaTeX intermediates; keep the deliverable PDFs
+*.aux
+*.log
+*.out
+*.toc
+*.bbl
+*.blg
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+
+# Local scratch work, editor/agent settings, and credentials
+tmp/
+output/
+.vscode/
+.claude/
+.codex/
+.agents/
+.aws/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.DS_Store
+Thumbs.db
+
+# Model checkpoints and generated tensors
+*.safetensors
+*.gguf
+*.pt
+*.pth
+*.npy
+*.npz

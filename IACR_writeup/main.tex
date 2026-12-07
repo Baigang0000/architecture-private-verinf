@@ -1,0 +1,2697 @@
+% Canonical submission source: body and all proof appendices are in this file.
+% Bibliographic data remain in refs.bib. Edit this file for the submission.
+\documentclass[runningheads]{llncs}
+\usepackage{amsmath,amssymb}
+\usepackage[hidelinks]{hyperref}
+\usepackage{booktabs}
+\usepackage{array}
+\setlength{\emergencystretch}{2em}
+% LLNCS does not append a proof-ending symbol automatically.
+\let\endproofwithoutqed\endproof
+\renewcommand{\endproof}{\qed\endproofwithoutqed}
+
+\begin{document}
+\title{Architecture-Private Verifiable Inference:\\
+Constructions and Privacy--Cost Trade-offs}
+\author{Baigang Chen}
+\authorrunning{Baigang Chen}
+\institute{}
+\titlerunning{Architecture-Private Verifiable Inference}
+\maketitle
+
+\begin{abstract}
+Zero-knowledge proofs can hide a model's weights while revealing its
+architecture through the public operations and matrix dimensions of the
+verification relation. We study how to hide these structural choices
+and characterize the resulting cost of padding. For a specified family
+of transformer models, we construct a common public relation in which
+the true dimensions, layer choices, and permitted wiring remain private.
+The construction binds padding to committed dimensions and preserves
+the specified fixed-point computation. For top-1 mixture-of-experts
+layers, it verifies the selected experts using one activation trace,
+with exact private reads binding the challenge-dependent checks.
+We prove architecture indistinguishability under explicit commitment,
+zero-knowledge, and public-metadata assumptions, and give a lower bound
+on layout size for explicit trace representations.
+To reduce padding, we also study the controlled release of a larger
+model shape. We characterize minimum padding under total-variation
+constraints, prove a garbling characterization of the one-sided
+geometric mechanism under a directional ratio constraint, and formulate
+optimal deterministic catalog padding as a minimum-entropy partition.
+Compatibility maps connect these results to valid model shapes and
+witness costs. Finally, we give an alternative relation based on a
+reusable model certificate and a public execution budget. Our results
+concern constructions and their security and cost bounds; full-model
+performance will require implementation and end-to-end evaluation.
+\keywords{zero knowledge \and verifiable inference \and architecture privacy}
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+In verifiable inference, a prover certifies a relation between a model,
+an input, and an output. Zero knowledge protects the witness, but the
+public relation may disclose the model's architecture: matrix dimensions,
+the number of layers, and the operations executed at each layer.
+These data can distinguish models even when their weights are hidden.
+Architecture privacy therefore requires a common verification relation
+for the models to be hidden from one another.
+
+We study transformer models with attention, normalization, and dense or
+top-1 mixture-of-experts feed-forward layers. Our starting point is the
+Ligero-style inference relation of VerInf~\cite{ligero,verinf}, which
+certifies a fixed-point model computation and an upper bound on the
+surprisal of an observed token sequence. We replace its public list of
+exact-shape operations by a common relation whose witness includes the
+model's dimensions, layer choices, and permitted graph connections.
+A public \emph{profile} specifies the available operations, quantization
+rules, nonlinear tables, and output predicate. At fixed public dimension
+caps, models in this profile with different depths, widths, and expert
+counts share the same public relation.
+
+\paragraph{Contributions.}
+\begin{enumerate}
+\item \textbf{A common relation for private architectures.}
+A public \emph{envelope} fixes maximum dimensions and a common operation
+graph. Committed prefix indicators encode the true dimensions, and
+masked projections bind the padded tensors to those indicators.
+We prove preservation for the supported operations, including
+normalization, routing, and vocabulary-dependent output bounds.
+For top-1 mixture-of-experts layers, we verify all three feed-forward
+products using one activation trace; an exact private-read
+network binds the challenge-dependent prefix sums. We establish
+architecture indistinguishability and an explicit-trace layout bound.
+\item \textbf{Privacy--cost trade-offs for public shapes.}
+We characterize the least padding allowed by a concave total-variation
+profile. Separately, we show that every upward-padding channel satisfying
+a directional likelihood-ratio constraint is a garbling of a one-sided
+geometric channel. For a finite catalog and a known prior, we reduce
+optimal deterministic padding to a minimum-entropy feasible partition.
+These results optimize, respectively, padding cost, decision utility,
+and information leakage. We extend the cost analysis to compatible
+model shapes.
+\item \textbf{Architecture hiding through a public execution budget.}
+An envelope combines coordinatewise maxima: a deep narrow model and a
+shallow wide model both require padding to a deep wide shape. We give
+an alternative relation in which a public budget determines execution
+and storage capacities. At registration, a reusable certificate proves
+that a committed private program implements an admissible model.
+Each online proof then verifies an authenticated execution of that
+program within the budget, hiding its instructions and memory accesses.
+We prove the composition of these two relations and derive the
+authentication costs needed to compare them with envelope padding.
+\end{enumerate}
+
+\paragraph{Organization.}
+Section~\ref{sec:prelim} specifies the model operations and security
+setting. Sections~\ref{sec:envelope} and~\ref{sec:analysis} give the
+envelope construction and its guarantees. Section~\ref{sec:sampling}
+studies partial shape disclosure, and Section~\ref{sec:budget} gives
+budgeted execution. Section~\ref{sec:eval} states the implementation scope
+and requirements for performance evaluation. The appendices contain the exact-read and expert-execution
+proofs (Appendix~\ref{app:t9}), local composition lemmas
+(Appendix~\ref{app:bindings}), sampling and cost derivations
+(Appendix~\ref{app:sampling}), security proofs
+(Appendix~\ref{app:security}), operation-specific preservation proofs
+(Appendix~\ref{app:operations}), and private-machine proofs
+(Appendix~\ref{app:budget}).
+
+\section{Preliminaries and Security Setting}
+\label{sec:prelim}
+
+\subsection{Model operations and arithmetic}
+A \emph{tensor} is a finite multidimensional array of numerical entries;
+its \emph{shape} is the ordered tuple of its dimension lengths. Vectors
+and matrices are tensors with one and two indices, respectively.
+Here tensor indices identify token positions, feature coordinates,
+attention heads, or experts, depending on the operation.
+
+A \emph{token} is an integer in a vocabulary of size $v$. An embedding
+table maps each token to a vector of width $d$. A transformer processes
+a sequence of these vectors through $\ell$ residual blocks: each block
+adds the output of an attention or feed-forward computation to its
+input. The dimensions, operation choices, and graph edges form the
+\emph{architecture}; the numerical matrix entries are the \emph{weights}.
+
+\paragraph{Attention.}
+Learned linear maps produce query, key, and value matrices $Q,K,V$.
+For a head of width $d_h$, let $P$ denote the \emph{attention-weight
+matrix}: each row is the softmax of the corresponding scaled scores
+in $QK^\top/\sqrt{d_h}$. The head outputs $PV$. For a score row $z$,
+softmax assigns weight $\exp(z_j)/\sum_k\exp(z_k)$ to position $j$.
+A causal mask restricts this normalization to earlier positions and
+the current position, with zero weight elsewhere. In the multi-head
+attention profile considered here, $h$ heads of public width $d_h$
+partition the model width, so $d=h d_h$. Rotary positional embeddings
+(RoPE) apply public position-dependent rotations to coordinate pairs
+of queries and keys. Their padding masks must respect those pairs.
+
+\paragraph{Feed-forward layers and experts.}
+For an input row $x$, a gated feed-forward layer computes
+$[\phi(xW^g)\circ(xW^u)]W^d$, where $W^g,W^u$ map width $d$ to an
+intermediate width $f$, $W^d$ maps back to $d$, and $\circ$ denotes
+entrywise multiplication. SwiGLU~\cite{swiglu} uses
+$\phi(a)=a/(1+\exp(-a))$, called SiLU.
+A mixture-of-experts (MoE) layer has several such weight triples.
+A \emph{router} assigns each token to an expert; top-1 routing selects
+exactly one. A dense feed-forward layer is the one-active-expert case.
+
+\paragraph{Normalization and outputs.}
+RMSNorm rescales a row $x$ by
+$(d^{-1}\sum_jx_j^2+\varepsilon)^{-1/2}$ and applies learned coordinate
+gains, where $\varepsilon>0$ is a public stabilizing constant that keeps
+the denominator positive. The dependence on active width $d$ matters
+under padding.
+The final projection produces one score, or \emph{logit}, per vocabulary
+item. The ideal conditional probability is the softmax of these logits;
+the surprisal of an observed token is the negative logarithm of its
+probability. The output relation bounds the aggregate surprisal, with
+the logarithm base and rounding convention fixed by the profile.
+
+These real-valued expressions describe the operations only. The proved
+relation uses bounded integers with public scale $\Delta=2^r$.
+A rescaled product $z$ is represented by
+$z=\Delta c+u$, $0\leq u<\Delta$, with a declared signed range for $c$.
+Nonlinear operations use specified tables or integer brackets.
+We encode these integers in $\mathbb F_q$, where $q$ is prime, using verified
+range and no-wrap conditions. Appendix~\ref{app:operations} states
+the contracts under which padding preserves these integer relations.
+
+\subsection{Public information and the argument interface}
+A public profile fixes the admissible operation graph, arithmetic,
+tables, routing rule, and allowed structural choices. The envelope
+\[
+ \mathcal E=(L_{\max},D_{\max},F_{\max},H_{\max},d_h,
+             E_{\max},V_{\max};\mathsf{profile})
+\]
+specifies maximum depth ($L_{\max}$), model width ($D_{\max}$),
+feed-forward intermediate width ($F_{\max}$), number of attention heads
+per layer ($H_{\max}$), number of experts per layer ($E_{\max}$), and
+vocabulary size ($V_{\max}$), together with the fixed head width $d_h$.
+The context length $S$ and permitted input/output
+information are also public. True dimensions, selectors, weights,
+and intermediate values are witness data. Caps must satisfy the
+profile's compatibility rules, including $D_{\max}=H_{\max}d_h$
+for the attention profile above.
+
+We use a four-round Ligero-style argument~\cite{ligero,verinf}.
+The first prover message commits the weights and execution data;
+the verifier then samples operation challenges. The second prover
+message commits constrained, challenge-dependent auxiliaries;
+the final verifier challenges drive constraint folding and column
+audits. Range and function-table membership use lookup
+arguments~\cite{logup}. A persistent weight commitment may be reused
+subject to its cumulative opening budget.
+Our algebraic bounds use independent uniform challenges. Standard PRF
+security cannot justify generating these challenges with a public seed
+as the key: the PRF security guarantee requires a secret
+key~\cite[Sec.~3.5.1]{bellare-rogaway-prf}. A public-seed construction
+requires a separate security argument.
+Our soundness bounds apply per interactive attempt. Extending
+them via Fiat--Shamir is nontrivial: a prover can search over commitments
+for favorable hash-derived challenges (grinding). We do not prove
+security of that noninteractive variant here.
+
+Soundness is against a malicious prover; architecture privacy concerns
+an honest-but-curious verifier. For two admissible models with identical
+permitted public information, privacy requires indistinguishable
+verifier views, including commitments and externally visible metadata.
+Thus proof layouts, message lengths, and observable schedules must
+depend only on public information. Model outputs and persistent-model
+linkability remain permitted disclosures. The experiment and the
+multi-proof extension appear in Appendix~\ref{app:security}.
+
+We call one committed field element a \emph{slot}, and a checked scalar
+equality a \emph{pin}. We also write $\mathbb F=\mathbb F_q$ when the
+field is clear. Capital letters usually denote caps; lower-case
+letters denote active dimensions. Section~\ref{sec:t9} uses $d,f$ as
+local public caps. Write $\delta=2/q-1/q^2$ for the soundness error
+of a double projection of a fixed nonzero matrix.
+
+\section{The Envelope Construction}
+\label{sec:envelope}
+The public compiler emits one constraint graph
+$\mathcal C_{\mathsf{env}}=\mathsf{compile}(\mathcal E,S)$.
+Private indicators and selectors specify the active model inside this
+graph. There are three obligations: represent one consistent architecture,
+bind padding to that architecture, and preserve the specified computation.
+
+\paragraph{Technical approach.}
+We encode each private dimension by a shared Boolean prefix vector and
+use random projections to prove that entries in canonical padding regions
+are zero. This binds the computation to the claimed dimensions: checking
+a padded matrix product alone would still allow contributions from
+inactive coordinates. Operations that depend on the active domain need
+additional constraints: normalization uses the private width, selection
+excludes inactive candidates, and table lookups use valid fallback keys.
+Identity blocks and selected graph edges hide depth and wiring. For
+expert layers, sorting tokens by their chosen expert permits one shared
+activation trace; exact private reads bind the resulting block sums.
+All structural choices are committed before the verifier's challenges,
+so these checks operate on a fixed hidden architecture.
+
+\begin{definition}[Admissible envelope witness]
+\label{def:envelope}
+For a public profile and envelope $\mathcal E$, an admissible witness
+consists of dimensions, selectors, weights, and an execution trace
+satisfying the profile's compatibility, positivity, arithmetic, and
+range conditions. Tensors sharing a dimension use the same indicator.
+Regions designated as canonical padding are zero; other inactive values
+must be proved unable to affect active results. The envelope relation
+accepts such witnesses when they satisfy the public input/output predicate.
+Dimension caps and selector lengths are smaller than $q$.
+\end{definition}
+
+\subsection{Dimensions and padded matrix multiplication}
+\label{sec:matmul}
+Represent a hidden dimension $d\leq D$ by a committed prefix indicator
+$\gamma\in\mathbb F_q^D$, with constraints
+\[
+ \gamma_i(\gamma_i-1)=0,\qquad
+ \gamma_{i+1}(1-\gamma_i)=0,\qquad d=\sum_i\gamma_i.
+\]
+The Boolean constraints apply for $1\leq i\leq D$ and the adjacent
+constraints for $1\leq i<D$. They force $\gamma=1^d0^{D-d}$.
+Shared indicators and the profile's
+compatibility equations bind the local shapes to one architecture.
+
+For a matrix product of true dimensions $(m,k,n)\leq(M,K,N)$,
+round~1 commits $\bar A\in\mathbb F_q^{M\times K}$,
+$\bar B\in\mathbb F_q^{K\times N}$, and
+$\bar C\in\mathbb F_q^{M\times N}$, together with their indicators.
+Here $\bar C$ represents the unscaled product. Sample independent
+uniform vectors $\lambda\in\mathbb F_q^M$ and $\rho\in\mathbb F_q^N$
+after these commitments, bind
+$u=\lambda^\top\bar A$ and $y=\bar B\rho$ linearly and check
+\[
+ u\cdot y=\lambda^\top\bar C\rho.
+\]
+Four further checks enforce the row and column padding of $\bar A$
+and $\bar B$. For a row-padding check, let $\bar X$ be the matrix
+being checked (either $\bar A$ or $\bar B$), and let $\gamma$ be its
+row indicator. If $\bar X$ has $a$ rows and $b$ columns, sample
+independent uniform vectors $\theta\in\mathbb F_q^a$ and
+$\varphi\in\mathbb F_q^b$ after round~1 and enforce
+\[
+ \theta^\top\bigl((\mathbf1-\gamma)\circ(\bar X\varphi)\bigr)=0.
+\]
+Here $\mathbf1$ is the all-ones vector, and $\mathbf1-\gamma$ selects
+the inactive rows. Apply the same check to $\bar X^\top$ with the
+column indicator to check inactive columns. Each instance uses fresh
+projection vectors. The projections use linear and
+quadratic constraints of size $O(M+K+N)$ beyond the matrix entries.
+Correct multiplication then forces the output padding.
+
+\begin{theorem}[Envelope matrix multiplication]
+\label{thm:matmul}
+If the matrices and indicators are committed before the operation
+challenges, a witness violating the padded matrix-product relation
+is accepted with probability at most $5\delta+\epsilon_{\mathsf{arg}}$,
+where $\delta:=2/q-1/q^2$ is the error bound for one double projection
+over $\mathbb F_q$, and $\epsilon_{\mathsf{arg}}$ bounds the underlying
+constraint and commitment error.
+\end{theorem}
+\begin{proof}
+Valid indicators define prefixes. A false relation leaves a nonzero
+residual in the product or one of the four padding identities.
+Each residual is fixed before its challenges, and a double projection
+vanishes with probability at most $1/q+(1-1/q)/q=\delta$.
+A union bound gives the stated conservative bound.
+\end{proof}
+
+% ---- Inlined manuscript content: fused-rescale.tex ----
+\subsection{Fused fixed-point products}
+\label{sec:fused}
+Multiplying fixed-point inputs at scale $\Delta=2^r$ produces a result
+at scale $\Delta^2$. The next operation consumes an output rescaled to
+$\Delta$. Thus a direct encoding stores the full integer product
+$F=\bar A\bar B$, the rescaled output $\bar C$, and a remainder
+$\bar R$ satisfying, entrywise,
+\[
+ C_{ij}=\lfloor F_{ij}/\Delta\rfloor,\qquad
+ R_{ij}=F_{ij}-\Delta C_{ij},\qquad 0\leq R_{ij}<\Delta.
+\]
+Here $\bar C$ is the matrix passed to the next operation, and $\bar R$
+records what division by $\Delta$ discards. Unlike Section~\ref{sec:matmul},
+$\bar C$ now denotes the rescaled output, not the full product.
+
+Since $F$ can be recovered as $\Delta\bar C+\bar R$, committing it
+separately is redundant. Retain $\bar C,\bar R$ and their range
+witnesses, all fixed before the challenges. Replace $F$ in the projected
+product check by the expression $D:=\Delta\bar C+\bar R$:
+\[
+ (\lambda^\top\bar A)\cdot(\bar B\rho)
+       =\lambda^\top(\Delta\bar C+\bar R)\rho.
+\]
+The signed output range is $C_{ij}\in[-2^{w-1},2^{w-1})$.
+\begin{lemma}[Affine full-product elimination]
+\label{lem:fused}
+Consider a constraint system containing a committed matrix $F$ and
+the entrywise ties $F=\Delta\bar C+\bar R$. Delete $F$ and these ties,
+and replace every remaining occurrence of $F$ by
+$\Delta\bar C+\bar R$. For each fixed challenge, an assignment to the
+remaining variables satisfies the new constraints if and only if it
+extends to an assignment satisfying the original constraints.
+The matrix-product check retains error at most $\delta=2/q-1/q^2$.
+For inner dimension cap $K$ and verified operand bounds
+$|A_{it}|\leq a$, $|B_{tj}|\leq b$, the conditions
+$2^w<q$ and $Kab+2^{r+w-1}<q$ make
+$\bar A\bar B=\Delta\bar C+\bar R$ an integer identity with a unique
+quotient and remainder. Eliminating an $M\times N$ matrix $F$ saves
+$MN$ slots and $MN$ linear ties.
+\end{lemma}
+\begin{proof}
+An original satisfying assignment restricts to a new one by substitution.
+Conversely, a new assignment extends uniquely by setting
+$F=\Delta\bar C+\bar R$. The residual
+$\Delta\bar C+\bar R-\bar A\bar B$ is fixed before $\lambda,\rho$,
+so a nonzero residual passes with probability at most $\delta$.
+The range bounds make each integer residual smaller than $q$ in absolute
+value, lifting field equality to integer equality; Euclidean division
+then fixes the quotient and remainder, also for negative products.
+Section~\ref{sec:fused-details} gives the full argument.
+\end{proof}
+
+% ---- End fused-rescale.tex ----
+
+
+\subsection{Preserving the operation graph}
+\label{sec:gadgets}
+\label{sec:ops}
+We organize the construction into nine gadgets, T1--T9, summarized in
+Table~\ref{tab:ops}. T1 and T2 implement the dimension and padding checks
+of Section~\ref{sec:matmul}; T3--T8 handle domain restrictions, constants,
+and structural choices. T9 handles expert execution in
+Section~\ref{sec:t9}. Appendix~\ref{app:bindings} proves the local bindings
+and their composition; Appendix~\ref{app:operations} gives the
+operation-specific preservation conditions.
+
+\begin{table}[!htbp]
+\centering
+\renewcommand{\arraystretch}{1.12}
+\caption{Gadgets for a common public computation graph. The labels T1--T9
+name components of the construction, not protocol rounds.}
+\label{tab:ops}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.29\linewidth}>{\raggedright\arraybackslash}p{0.65\linewidth}@{}}
+\toprule
+Gadget & Purpose and enforced condition \\
+\midrule
+T1: Dimension indicators & Encode a private dimension as a Boolean prefix;
+share it across all tensors using that dimension. \\
+T2: Padding checks & Prove that inactive rows and columns are zero using
+masked random projections. \\
+T3: Restricted argmax & Bias inactive scores below active scores so routing
+and maximum selection stay within the active domain. \\
+T4: Inactive lookups & Replace an inactive key by a valid public key,
+then mask the returned value to zero. \\
+T5: Hidden function choice & Use a public table of function labels, keys,
+and values; keep the selected function label private. \\
+T6: Active-dimension constants & Derive dimension-dependent constants from
+the shared indicators, including the width terms in RMSNorm. \\
+T7: Identity blocks & Fill unused residual blocks with computations whose
+output equals their input, preserving the active model. \\
+T8: Private wiring & Bind a consumer to one privately selected producer
+from a public set of candidate graph edges. \\
+T9: Sorted expert execution & Group tokens by their selected expert and
+verify one shared activation trace using exact private boundary reads. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+For T4, let $\mathcal T$ be the public table of key/value pairs, $k$
+the proposed key, $k_0$ a fixed key in its domain, and
+$\gamma\in\{0,1\}$ the lane's activity bit. Define the effective
+lookup key $k_{\rm eff}=\gamma k+(1-\gamma)k_0$. Prove
+$(k_{\rm eff},v_{\rm tab})\in\mathcal T$, where $v_{\rm tab}$ is the
+returned table value, and set the output $v=\gamma v_{\rm tab}$.
+Hidden function choices use a tagged union of public tables.
+For argmax, a range-justified bias places inactive candidates below
+every active candidate; a deterministic tie-breaking rule fixes the
+selected index. The router must constrain the same selection bits
+used by the expert computation.
+
+Padding requires particular care when an operation normalizes over a
+dimension. RMSNorm must use the active width in both its offset and
+integer bracket target. A whole inactive attention head can be
+neutralized by zero value vectors, whereas adding zero logits to an
+active softmax row changes its denominator. Similarly, vocabulary
+padding requires active-token membership in addition to masked scores.
+The preservation lemmas include these conditions and the table bounds
+needed for the one-sided surprisal guarantee.
+
+\subsection{T9: top-1 expert execution with one activation trace}
+\label{sec:t9}
+
+% ---- Inlined manuscript content: t9.tex ----
+% Top-1 expert relation; full constraints and proof appear in Appendix A.
+Sorting token rows by their selected expert makes each expert's inputs
+contiguous. Prefix sums then aggregate each block against its weight
+matrix. The boundaries are private, and the prefix values depend on the
+verifier's challenge; exact reads bind these values without an additional
+round. This yields one activation trace across all experts.
+
+\begin{definition}[Top-1 fixed-point expert relation]
+\label{def:t9-relation}
+Fix public caps $T,E,d,f\geq1$ for token rows, experts, model width,
+and intermediate width, respectively. Fix a scale $\Delta=2^r$, signed word ranges,
+and a deterministic activation graph $\mathcal A=\{(a,\phi(a))\}$ on
+the permitted gate inputs. The witness contains input and output matrices
+$X,Y\in\mathbb F_q^{T\times d}$, Boolean routing
+bits $m_{t,e}$ with $\sum_e m_{t,e}=1$, and expert weights
+$W^g_e,W^u_e\in\mathbb F_q^{d\times f}$,
+$W^d_e\in\mathbb F_q^{f\times d}$. Indices start at zero, and
+$e(t)=\sum_e e\,m_{t,e}$. Let $G,U$ be the gate and up projections,
+$S$ the gate activation, and $H$ the rescaled entrywise product of $S,U$;
+these four arrays have shape $T\times f$. Remainder arrays
+$R^g,R^u,R^h$ have that same shape, and $R^d$ has shape $T\times d$.
+Each token satisfies the integer relations
+\begin{align*}
+ X_tW^g_{e(t)}&=\Delta G_t+R^g_t,&
+ X_tW^u_{e(t)}&=\Delta U_t+R^u_t,\\
+ S_{t,k}&=\phi(G_{t,k}),&
+ S_t\circ U_t&=\Delta H_t+R^h_t,\\
+ H_tW^d_{e(t)}&=\Delta Y_t+R^d_t.&&
+\end{align*}
+All remainders lie in $[0,\Delta)$, and all words satisfy their declared
+ranges. The profile's quantized SiLU graph gives fixed-point SwiGLU.
+The router and active-expert mask constrain these same routing bits.
+\end{definition}
+
+Let $\tau_j$ be the original token index of sorted row $j$ and
+$a_j=e(\tau_j)$ its expert label. Write $\tilde X_j=X_{\tau_j}$ and
+$\tilde Y_j=Y_{\tau_j}$ for the sorted input/output rows. From here on,
+the internal arrays and remainders are indexed in this sorted order.
+Round~1 commits the weights, routing, both input/output orders,
+sorted internal trace, permutation, and block boundaries
+$s_0=0$, $s_{e+1}=s_e+n_e$, $s_E=T$, where
+$n_e=\sum_t m_{t,e}$ is the number of tokens assigned to expert $e$.
+A projected tuple multiset check binds the sorted rows to the originals.
+Enforce $a_j\in[0,E-1]$ and successive differences
+$a_{j+1}-a_j\in[0,E-1]$. These sorted labels and the exact routing counts identify each expert's interval
+$[s_e,s_{e+1})$, including empty intervals.
+
+For a uniform row challenge $\lambda\in\mathbb F_q^T$, define
+$P_X[k]=\sum_{j<k}\lambda_j\tilde X_j$ and
+$P_H[k]=\sum_{j<k}\lambda_jH_j$ for $0\leq k\leq T$ by linear recurrences.
+An exact reader returns both tables at every boundary. Define
+$c_e^X=P_X[s_{e+1}]-P_X[s_e]$ and
+$c_e^H=P_H[s_{e+1}]-P_H[s_e]$. Sample independent uniform right
+challenges $\rho_g,\rho_u\in\mathbb F_q^f$ and $\rho_d\in\mathbb F_q^d$,
+independently of $\lambda$, and bind $h_e^b=W_e^b\rho_b$ for
+$b\in\{g,u,d\}$. The checks are
+\begin{align*}
+ \sum_e c_e^X\cdot h_e^g&=\lambda^\top(\Delta G+R^g)\rho_g,\\
+ \sum_e c_e^X\cdot h_e^u&=\lambda^\top(\Delta U+R^u)\rho_u,\\
+ \sum_e c_e^H\cdot h_e^d&=\lambda^\top(\Delta\tilde Y+R^d)\rho_d.
+\end{align*}
+Entrywise activation, Hadamard, and range constraints connect the products.
+The reader uses a fixed switching network whose private switches are
+committed in round~1; round~2 routes every payload coordinate exactly.
+Its soundness therefore does not rely on projecting a read value chosen
+after the projection challenge.
+
+\begin{theorem}[Complete top-1 expert execution]
+\label{thm:t9}
+\label{lem:t9}
+Let $q$ be prime, $1\leq T,E<q$, and $2(E-1)<q$.
+For each rescaled operation $o\in\{g,u,h,d\}$, let $a_o,b_o$ bound
+the absolute values of its two operands, let $w_o$ be its signed output
+bit width, and set $K_g=K_u=d$, $K_h=1$, $K_d=f$. Enforce these operand
+ranges, output ranges $[-2^{w_o-1},2^{w_o-1})$, and remainders in
+$[0,\Delta)$, with
+\[
+ 2^{w_o}<q,\qquad K_oa_ob_o+\Delta2^{w_o-1}<q
+ \quad\text{for every }o.
+\]
+Assume the activation graph has exactly one output for every permitted
+gate input; independent, domain-separated uniform challenges are sampled
+after round~1; and zero lookup denominators are rejected.
+Then the construction certifies Definition~\ref{def:t9-relation} with error
+\[
+ (7T+1)/q+3\delta+\epsilon_{\rm aux}+\epsilon_{\rm arg}
+ \leq (7T+7)/q+\epsilon_{\rm aux}+\epsilon_{\rm arg},
+\]
+where $\delta=2/q-1/q^2$, $\epsilon_{\rm aux}$ covers activation, range, router, and padding
+subarguments, and $\epsilon_{\rm arg}$ covers the underlying constraints
+and commitment binding. Every valid trace admits an honest witness,
+except for permutation lookup poles of probability at most $2T/q$ and
+any auxiliary completeness exceptions. The public layout depends only
+on the caps and profile.
+\end{theorem}
+\begin{proof}[Proof outline]
+The tuple check binds input/output rows and expert labels. Sortedness
+and counts identify the blocks; the exact-read lemma binds their prefix
+values, including repeated boundaries. Each matrix check is then a
+double projection of a residual fixed in round~1. A union bound applies
+even though the products share $\lambda$. The local relations and
+integer lifting bounds complete the composition. Section~\ref{sec:t9-complete}
+proves each step and derives the error terms.
+\end{proof}
+
+The internal activation trace has $O(Tf)$ entries instead of $O(TEf)$.
+The exact reader costs $O((T+E)(d+f+1)\log^2(T+E))$ slots and
+constraints. Expert weights still occupy $3Edf$ slots, and routing
+uses $TE$ bits. Section~\ref{sec:t9-complete} gives the complete accounting.
+The theorem covers top-1 routing; combining several selected experts
+requires a separate relation.
+
+% ---- End t9.tex ----
+
+
+\section{Security and Representation Cost}
+\label{sec:analysis}
+\paragraph{Supported profiles.}
+The envelope construction composes rescaled linear and Hadamard
+operations, pair-aligned RoPE, hidden-width RMSNorm, fixed-mask
+whole-head attention, gated feed-forward layers, top-1 expert routing,
+and active-vocabulary input/output relations. Optional identity blocks
+and private edges preserve a public acyclic claim graph. The following
+contracts specify the scope of the composition theorem.
+\begin{enumerate}
+\item Shared indicators and selectors enforce compatible positive
+dimensions, head alignment, and active expert/token membership. Their
+caps are below $q$; each T9 instance additionally satisfies
+$2(E-1)<q$, where $E$ is its expert cap. Every graph edge and public
+input/output is bound to the corresponding trace words.
+\item Verified ranges make every integer equality's residual lie in
+$(-q,q)$, directly or through bounded limb/carry equations. Rescaling
+uses $z=\Delta c+r$ with $0\leq r<\Delta$. Output, comparison, and
+slack windows contain the values required by honest executions.
+\item Function tables define the declared quantized functions on all
+admitted keys and contain valid inactive-lane fallback keys.
+Normalization uses the active width and a positive regularizer.
+For each inactive attention row, its rounded-table sum $F(c)$ at shift $c$ is
+nonincreasing, the adjacent table gives $F(c-1)$, and the allowed
+shift endpoints straddle the normalization target $s_y$:
+$F(c_{\min}-1)>s_y\geq F(c_{\max})$.
+Identity blocks admit their intermediate normalization and lookup
+witnesses. If the output predicate asserts a real-valued surprisal
+bound, the exponential and logarithm tables satisfy the directed
+rounding inequalities in Appendix~\ref{app:operations}.
+\end{enumerate}
+These contracts apply to the chosen arithmetic profile and its actual
+tables. Appendix~\ref{app:operations} proves the corresponding
+preservation statements.
+
+\begin{theorem}[Envelope completeness, soundness, and privacy]
+\label{thm:envelope}\label{thm:zk}
+Fix a public envelope, context, and supported profile satisfying the
+contracts above. Use the relations of Section~\ref{sec:envelope}, with
+architecture and trace words committed in round~1, exactly constrained
+round-2 auxiliaries, and independent uniform challenges in the stated
+order. Let $\mathcal G$ index the probabilistic checks, counting shared
+checks once. For check $g$, let $\epsilon_g$ bound false acceptance
+and $\kappa_g$ bound rejection of an honest witness, excluding
+underlying argument/commitment errors; let
+$\epsilon_{\rm arg}$ and $\kappa_{\rm arg}$ be the corresponding
+underlying argument/commitment errors. Then:
+\begin{enumerate}
+\item Every admitted active execution satisfying the public predicate
+extends to an envelope witness accepted with probability at least
+$1-\kappa_{\rm arg}-\sum_{g\in\mathcal G}\kappa_g$.
+\item Acceptance certifies one compatible architecture and its
+declared quantized execution, with soundness error at most
+$\epsilon_{\rm arg}+\sum_{g\in\mathcal G}\epsilon_g$.
+\item For two admitted witnesses with the same permitted public
+information, suppose the joint commitments are hiding with error
+$\epsilon_{\rm hide}$ and the joint root/proof distributions admit
+zero-knowledge simulation with errors $\epsilon_{{\rm zk},0}$ and
+$\epsilon_{{\rm zk},1}$. If visible metadata depend only on public
+information, their verifier views have distinguishing advantage at
+most $\epsilon_{{\rm zk},0}+\epsilon_{\rm hide}+\epsilon_{{\rm zk},1}$.
+For repeated proofs, these assumptions concern the entire lifecycle,
+including adaptive simulation and cumulative commitment openings.
+\end{enumerate}
+\end{theorem}
+\begin{proof}
+Pad each active trace using the operation-preservation lemmas and
+extend unused layers by identity blocks. The table and range contracts
+provide the required auxiliary witnesses. For soundness, exclude the
+argument failure and local false-acceptance events. Shared dimensions
+then specify one architecture; induction over the claim graph gives
+its execution. For privacy, simulate the proof, switch the hiding
+commitments, and reverse the simulation. The full composition argument
+appears in Appendix~\ref{sec:envelope-theorem-proof}.
+\end{proof}
+
+The soundness ledger in Section~\ref{sec:security-details} evaluates
+these errors at public caps and query volumes, including batched
+padding and T9 without counting its matrix checks twice. Honest
+lookup poles contribute to $\kappa_g$ where applicable; exact checks
+have zero local error. A numerical security level requires the
+backend parameters and query counts as well as the field size.
+
+An argument is \emph{statement-compiled} when its constraint system and
+witness layout are determined by the public statement, and
+\emph{trace-committing} when its witness explicitly represents an
+execution trace in that layout.
+\begin{proposition}[Explicit-trace layout bound]
+\label{prop:floor}
+Let $A(x)$ be the models admitted by public statement $x$. For a
+statement-compiled, trace-committing argument, let $T(\mathcal M)$ be
+the number of slots required by model $\mathcal M$ in the chosen
+representation. The common layout has at least
+$\max_{\mathcal M\in A(x)}T(\mathcal M)$ slots. Materializing every
+slot requires corresponding linear work and storage.
+\end{proposition}
+\begin{proof}
+Completeness requires the common layout to accommodate each admitted
+trace, including the largest. Explicit materialization writes each
+of its slots. Section~\ref{sec:floor-details} states the representation
+and materialization assumptions precisely.
+\end{proof}
+This bound concerns the explicit layout, not commitment digest length
+or amortized online work with reusable precomputed blocks. Affine
+elimination and budgeted execution change the representation to which
+the bound applies. Within a fixed representation, releasing some
+shape information can reduce the required layout.
+
+\section{Shape Disclosure and Padding Cost}
+\label{sec:sampling}
+Let $\mathcal G=\{g_0<\cdots<g_B\}$ be a public size grid and let
+$i(m)=\min\{j:g_j\geq m\}$ be the bucket of a true dimension $m$.
+An \emph{upward-padding channel} $D$ assigns bucket $i$ a distribution
+$D_i$ on $\{i,\ldots,B\}$. Publishing $J\sim D_i$ chooses cap
+$\sigma=g_J$; the bucket overshoot is $J-i$.
+For several dimensions, releases must also satisfy the profile's
+compatibility constraints. We first study one coordinate.
+
+The clipped one-sided geometric channel, denoted $\mathrm{GEO}(\alpha)$,
+has, for $0<\alpha<1$,
+\[
+ D_i(j)=(1-\alpha)\alpha^{j-i}\quad(i\leq j<B),\qquad
+ D_i(B)=\alpha^{B-i}.
+\]
+Write $\mathrm{TV}(P,Q)=\frac12\sum_y|P(y)-Q(y)|$ for total variation.
+For buckets $k$ apart, the geometric channel has distance $1-\alpha^k$; $n$
+independent releases have distance $1-\alpha^{kn}$.
+Accordingly, we sample once per model and retain the release throughout
+its linked lifecycle. For independently sampled coordinates with
+parameters $\alpha_e$ and respective true bucket vectors $(i_e)_e,(j_e)_e$,
+the joint distance is at most
+$1-\prod_e\alpha_e^{|i_e-j_e|}$, with equality for coordinatewise
+ordered bucket vectors. Lemma~\ref{lem:geo-exact-main} proves these
+formulas. A channel with zero leakage for every bucket must always
+publish $B$.
+
+The following results have distinct objectives: minimum padding under
+TV bounds, minimum decision risk under a directional ratio constraint,
+and minimum information leakage under catalog cost caps.
+
+\subsection{Minimum padding under a TV profile}
+\begin{theorem}[Optimal padding under a TV profile]
+\label{thm:frontier}
+Let $f:\{0,1,\dots\}\to[0,1]$ be non-decreasing with $f(0)=0$,
+$f(k)\to1$. Any upward-padding channel with
+$\mathrm{TV}(D_{i},D_{i+k})\leq f(k)$ obeys
+\[
+ \mathbb{E}[\mathrm{overshoot}\mid i]
+ \geq\sum_{k=1}^{B-i}(1-f(k)).
+\]
+If $f$ is concave (its increments are nonincreasing), the bound is attained
+by publishing $g_{\min\{B,i+G\}}$, where $G$ is a nonnegative integer
+random variable with $\Pr[G\geq k]=1-f(k)$.
+\end{theorem}
+
+\begin{proof}
+A model $k$ buckets higher must publish at least $g_{i+k}$, so
+$f$-privacy forces $\Pr[\sigma\geq g_{i+k}\mid i]\geq1-f(k)$; summing
+tails gives the bound. For achievability, $\Pr[G=k]=f(k{+}1)-f(k)$ is
+non-increasing by concavity, so for two starts at distance $k$ the
+lower one is pointwise dominated on the common support and the
+distinguishing mass is exactly $\sum_{r<k}\Pr[G=r]=f(k)$; clipping
+at the cap preserves the privacy bound and gives the finite tail sum.
+Overflow probability is placed at the cap, not redistributed uniformly
+over the remaining buckets.
+\end{proof}
+
+
+For an integer window length $W\geq1$, drawing $G$ uniformly from
+$\{0,\ldots,W-1\}$ and clipping $i+G$ at $B$ gives profile
+$f(k)=\min\{k/W,1\}$. The channel
+$\mathrm{GEO}(\alpha)$ has profile $f(k)=1-\alpha^k$.
+In both cases overflow mass is placed at the cap. Renormalizing a
+truncated window would define a different mechanism.
+
+\subsection{Garbling under a directional ratio constraint}
+For a privacy parameter $\varepsilon>0$, fix $\alpha=e^{-\varepsilon}$.
+Call an upward-padding channel
+$M$ \emph{ratio-bounded} if
+\[
+ M_i(y)\geq\alpha M_{i+1}(y)\qquad(i<B,\ y\in\{0,\ldots,B\}).
+\]
+This bounds evidence toward a larger adjacent size; the reverse
+likelihood ratio may be unbounded. For a prior $\pi=(\pi_i)$ on true
+buckets, an action set $\mathcal B$, and loss $\ell(i,a)$ for taking
+action $a\in\mathcal B$ at bucket $i$, write
+\[
+ R_{\pi,\ell}(M)=\inf_\kappa\sum_{i,y,a}
+ \pi_iM_i(y)\kappa(a\mid y)\ell(i,a)
+\]
+for the Bayes risk over randomized decision rules $\kappa$.
+
+\begin{theorem}[Geometric garbling characterization]
+\label{thm:universal}
+Every ratio-bounded upward-padding channel is a post-processing of
+$\mathrm{GEO}(\alpha)$. Consequently, $\mathrm{GEO}(\alpha)$ minimizes
+Bayes risk in this class for every prior and loss for which the risks
+are defined. It is the unique member satisfying
+$M_i(y)=\alpha M_{i+1}(y)$ whenever $y>i$.
+\end{theorem}
+\begin{proof}
+Define a stochastic kernel
+$g(\cdot\mid i)=(M_i-\alpha M_{i+1})/(1-\alpha)$ for $i<B$ and
+$g(\cdot\mid B)=M_B$. Nonnegativity follows from the ratio bound,
+and each row has mass one. Telescoping gives
+\[
+ \sum_{k=0}^{B-i-1}\alpha^k(M_{i+k}-\alpha M_{i+k+1})
+       +\alpha^{B-i}M_B=M_i.
+\]
+Thus a decision rule for $M$ can be composed with $g$ at identical
+risk. Let $\delta_i$ denote the point mass at bucket $i$.
+Equality above the diagonal forces
+$M_i=\alpha M_{i+1}+(1-\alpha)\delta_i$; backward induction from
+$M_B=\delta_B$ gives the geometric channel.
+\end{proof}
+The theorem establishes utility optimality for the recipient of the
+release. It does not minimize leakage: the geometric channel is the
+most informative channel in this class. The directional constraint
+differs from symmetric differential privacy.
+
+\subsection{Minimum leakage for a finite catalog}
+Let $M$ be a model drawn from a finite catalog with public prior $\pi$,
+and let $M_e$ denote its architectural coordinates. A deterministic
+padding map $s$ reveals mutual information $I(M;s(M))=H(s(M))$,
+where $I$ is mutual information and $H$ is Shannon entropy in bits.
+A group of models can share a release precisely when a common
+compatible dominating shape satisfies every member's cost cap.
+
+\begin{proposition}[Catalog padding]
+\label{prop:catalog}
+For a product prior, coordinatewise deterministic maps and separate
+coordinate caps yield additive leakage $\sum_e H(s_e(M_e))$.
+Each coordinate is a constrained-padding instance~\cite{reedreiter}.
+Without the coordinatewise restriction, the optimum is a minimum-entropy
+feasible partition of the catalog, computable by subset dynamic
+programming. A joint map can attain strictly lower leakage even for
+a product prior.
+\end{proposition}
+\begin{proof}
+Coordinatewise maps preserve independence under a product prior.
+For a joint map, the preimages of its releases form feasible groups,
+and the release entropy is the entropy of their masses. Conversely,
+assigning a feasible shape to each group realizes such a map; groups
+with coincident shapes can be merged. Appendix~\ref{app:sampling}
+gives the recurrence, compatibility conditions, and a strict separation
+from coordinatewise maps.
+\end{proof}
+
+\subsection{Compatible shapes and increasing costs}
+\label{sec:compatible-costs}
+Let $s$ be a vector of raw caps and $C$ a public monotone map to admissible caps,
+with $C(s)\geq s$. Publishing $C(s)$ preserves the leakage bound by
+post-processing. For the fixed-head-width attention profile, one may
+map raw head and model-width caps $H,D$ to compatible caps
+$H'=\max\{H,\lceil D/d_h\rceil\}$ and $D'=d_hH'$ within aligned
+top caps. This closure can correlate the released dimensions.
+
+Let $W(s)$ be a coordinatewise nondecreasing witness-cost function.
+For a concave TV profile $f$, the frontier also minimizes every
+nondecreasing bucket cost $c$:
+\[
+ \mathbb E[c(J)]\geq c(i)+\sum_{k=1}^{B-i}
+ [c(i+k)-c(i+k-1)](1-f(k)),
+\]
+with equality for the frontier mechanism. This follows by expanding
+the cost into threshold indicators. Replacing independent marginals
+one at a time therefore minimizes any increasing $W(C(s))$ within
+the independent-channel class. The claim does not extend to arbitrary
+correlated channels. Appendix~\ref{app:sampling} proves the result
+and derives finite moments for polynomial witness costs. On an
+unbounded geometric grid of ratio $\rho$, a degree-$p$ moment requires
+$\alpha\rho^p<1$; finite caps always give finite moments.
+
+Conditioned on the released shape, the privacy claim of
+Theorem~\ref{thm:envelope} applies.
+Unconditionally, proof-view advantage is at most the shape-channel
+TV distance plus the commitment and zero-knowledge errors
+(Lemma~\ref{lem:sampled-view}). Thus the release distribution
+accounts for the additional architecture leakage. Expected slot cost
+must be computed after compatibility closure; it does not alone
+determine prover time, proof size, or peak memory.
+
+
+% ---- Inlined manuscript content: model-budget.tex ----
+\section{Reusable Certificates and Budgeted Execution}
+\label{sec:budget}
+Coordinatewise maxima may combine dimensions that no admitted model
+attains simultaneously. An alternative is to fix a public execution
+budget and prove a private program's execution within it. We separate
+registration, which certifies that the program implements an allowed
+model, from execution, which certifies a request against that program.
+
+\subsection{Registration and execution relations}
+Fix a public policy $\Phi$, context $S$, and fixed instruction library.
+A budget $b$ determines the program length, execution length, register
+count, and power-of-two memory-bank capacity $n_b$, with $4n_b<q$.
+These capacities are public functions of the policy and budget. They
+must cover stored weights as well as active computation.
+
+\begin{definition}[Model registration]
+\label{def:registration}
+A registration statement contains $\Phi,S,b$ and fixed-capacity hiding
+commitments $\Gamma=(C_A,R_P,R_M)$ to architecture metadata, program,
+and raw weights. Its witness opens these commitments to architecture $A$,
+program $P$, and weight array $W$, respectively, and
+proves
+\[
+ P=\mathsf{Compile}_\Phi(A,S),\qquad
+ \mathsf{Valid}_\Phi(A,P,W)=1.
+\]
+The canonical compiler emits a typed straight-line program ending in
+HALT and padded with NOPs. Validity enforces the model grammar, primitive
+semantics, capacity bounds, and output convention. The verifier caches
+the certificate under the exact policy, budget, and model identity.
+\end{definition}
+
+The online relation executes this program for exactly $b$ steps on a
+fixed-register machine with four authenticated memory banks: immutable
+weights and inputs, and mutable workspace and outputs. If $R_I$ binds
+the request inputs and $Z_b$ is the zero-bank root, let $H$ denote the
+domain-separated internal-node hash and define the initial memory root
+\[
+ Q_0=H\bigl(H(R_M,R_I),H(Z_b,Z_b)\bigr).
+\]
+Each step authenticates its instruction at the public clock position,
+selects private operands and an opcode, and constrains the register and
+memory updates. A store authenticates both the old leaf and its
+replacement at the same address, and cannot modify an immutable bank.
+HALT must occur within the budget; subsequent NOPs preserve state.
+The final authenticated output satisfies the declared output predicate.
+Instructions, addresses, states, and halt time remain private.
+
+Appendix~\ref{app:budget} specifies the full relation, including
+quadratic selection constraints, neutral inputs to inactive table
+operations, and termination. Lemma~\ref{lem:budget-compiler} proves
+compilation correctness by induction over disjoint result locations,
+assuming correct expansions of the permitted primitives. If an existing
+weight commitment uses a different encoding, registration must also
+prove that it and $R_M$ contain the same weights.
+
+\begin{proposition}[Certificate--execution composition]
+\label{prop:budget-composition}
+Assume joint knowledge soundness of registration and execution proofs,
+binding typed commitments, collision-resistant authentication, and
+sound input/output binding. For one certificate and $N$ executions,
+let $\epsilon_{\rm model},\epsilon_{\rm exec,i}$ bound the respective
+argument failures, and let $\epsilon_H,\epsilon_{\rm bind}$ bound
+authentication and other commitment/input/output binding failures.
+The soundness error is at most
+\[
+ \epsilon_{\mathrm{model}}+\sum_{i=1}^N\epsilon_{\mathrm{exec},i}
+       +\epsilon_H+\epsilon_{\mathrm{bind}}.
+\]
+With joint hiding commitments, adaptive multi-theorem zero knowledge,
+and metadata determined by the permitted public information, models
+sharing the policy, budget, and public lifecycle have indistinguishable
+proof views.
+\end{proposition}
+\begin{proof}
+Extract the certified program and weights. Authentication fixes each
+fetched instruction and the initial memory; induction over authenticated
+transitions fixes the execution. A divergent accepted trace therefore
+violates an argument, binding, or authentication assumption. For privacy,
+simulate the proofs and replace the fixed-capacity commitments using
+hiding. Propositions~\ref{prop:budget-soundness} and
+\ref{prop:budget-privacy} give the complete arguments.
+\end{proof}
+
+\subsection{Cost of the alternative representation}
+Let $h_P=\lceil\log_2 b\rceil$ and $h_M=\log_2n_b+2$.
+The fixed relation uses one code authentication, one memory read, and
+one prospective update per step. If $c_H$ is the internal-node hash
+cost, $c_P,c_V$ are leaf costs, and $c_{\mathcal U}$ covers the fixed
+instruction and selection constraints, its constraint count is
+\[
+ Q_b=b\bigl[(h_P+2h_M)c_H+c_P+2c_V+c_{\mathcal U}\bigr]
+          +C_{\mathrm{in}}+C_{\mathrm{out}}.
+\]
+Here $C_{\rm in},C_{\rm out}$ cover input binding and final-output
+authentication. Let $C_{\rm model}$ be the one-time registration cost
+and $C_{\rm exec}$ the online cost per request.
+The additional authentication cost can outweigh savings from replacing
+coordinate caps by a common budget. Moreover, scalar execution can
+lose the envelope construction's matrix-level batching. The layout
+bound of Proposition~\ref{prop:floor} still applies in this representation.
+Registration amortizes as $C_{\mathrm{model}}/N+C_{\mathrm{exec}}$;
+relative savings require a positive online advantage large enough to
+cover the additional setup cost. Detailed accounting and the extension
+to a sampled public budget appear in Section~\ref{sec:budget-cost-details}.
+
+% ---- End model-budget.tex ----
+
+
+\section{Implementation Scope}
+\label{sec:eval}
+This paper establishes constructions and conditional security and cost
+bounds. Full-model performance claims will require an implementation
+of the declared profile, including its range and table contracts,
+native T9 integration, and public metadata policy. Evaluation will need
+to compare exact-shape, envelope, and sampled-shape proofs under matched
+security parameters, accounting for all expert weights, exact reads,
+and range lookups, with registration and online costs reported separately.
+We make no end-to-end performance claim.
+
+\section{Related Work}
+\label{sec:related}
+\paragraph{Verifiable inference and private computation.}
+Ligero~\cite{ligero} supplies the argument interface, and
+VerInf~\cite{verinf} supplies the motivating inference relation.
+Systems such as zkCNN, Mystique, and zkLLM~\cite{zkcnn,mystique,zkllm}
+study efficient zero-knowledge proofs for machine-learning computations.
+Our focus is the information disclosed by the public computation shape
+and the cost of a common relation. General computation commitments and
+incremental proof systems, including Spartan, SuperNova, and
+HyperNova~\cite{spartan,supernova,hypernova}, provide relevant
+alternatives for representing computation. Applying them to our
+privacy goal also requires private program and memory access and a
+public interface independent of the hidden architecture.
+
+\paragraph{Size hiding and constrained padding.}
+Zero-knowledge sets~\cite{mrk}, size-hiding private set
+intersection~\cite{adt}, and input-size-hiding secure
+computation~\cite{lno} address size leakage in other cryptographic
+interfaces. Reed and Reiter~\cite{reedreiter} optimize object-size
+padding under a known prior and hard overhead caps; our catalog
+formulation incorporates architectural compatibility and joint shape
+choices. Work on padded encrypted formats~\cite{purbs} and length
+hiding~\cite{degabriele} studies related leakage--overhead trade-offs
+under different observation models.
+
+\paragraph{Optimal privacy mechanisms.}
+Ghosh, Roughgarden, and Sundararajan~\cite{grs} establish universal
+utility optimality of a geometric mechanism for counting queries.
+Brenner and Nissim~\cite{brenner} delimit such optimality under
+differential privacy. Theorem~\ref{thm:universal} concerns an upward
+channel with a directional constraint and gives an explicit garbling
+kernel. Its utility objective is separate from the padding-cost
+frontier and the catalog entropy objective.
+
+\section{Conclusion}
+\label{sec:conclusion}
+A common verification relation can hide architecture choices within
+a declared transformer profile. The envelope construction binds those
+choices to padded computations, while T9 avoids replicating an
+activation trace for every expert. The resulting privacy guarantees
+depend on explicit arithmetic, commitment, and metadata conditions.
+Our shape-channel results characterize three distinct ways to trade
+disclosure against cost or utility. Budgeted private execution gives
+an alternative representation whose authentication costs must also
+be charged. Further questions include correlated randomized catalog
+padding, grid optimization, and private execution backends that retain
+matrix-level batching.
+
+\bibliographystyle{splncs04}
+\bibliography{refs}
+
+\clearpage
+\appendix
+% LLNCS resets section numbers; keep appendix hyperlink targets distinct.
+\renewcommand{\theHsection}{appendix.\Alph{section}}
+\section{Exact private reads and the T9 composition proof}
+\label{app:t9}
+
+% ---- Inlined manuscript content: 12-exact-private-prefix-reads.tex ----
+\subsection{Exact private reads of challenge-dependent prefix tables}
+\label{sec:exact-private-reads}
+
+We prove $R_e=P[s_e]$ for private positions $s_e$ fixed in round~1
+and a table $P$ uniquely determined by round-1 data and the operation
+challenge. The table and claimed read values are committed in round~2.
+
+\paragraph{Why a known projection is insufficient.}
+The table is fixed by round-1 data and the operation challenge,
+but a claimed read vector is a new round-2 witness. A projection chosen
+in that same challenge does not bind this freely chosen vector.
+After seeing a projection $v$, a prover may add a nonzero vector
+in $\ker(v^\top)$ to the claimed read. When that vector is not
+orthogonal to the weight projection, it changes the downstream product.
+Thus membership of $(s,v^\top R)$ alone does not imply $R=P[s]$.
+
+An exact switching network routes every address together with its
+full payload. The honest routing places queries after their source;
+adjacent equality constraints then bind each query to that source.
+This construction uses the existing commitment/challenge schedule.
+
+\paragraph{Records and commitment phases.}
+Let $P[0],\ldots,P[T]\in\mathbb F^d$ be a table uniquely determined
+by enforced linear recurrences after the operation challenge, and let
+$s_1,\ldots,s_R$ be private round-1 read positions. The T9 application
+uses $R=E_{\max}+1$ boundary reads; repeated positions represent empty
+expert blocks. Form records $(a,u,v)$ consisting of:
+\[
+ (j,0,P[j])\quad(0\leq j\leq T),\qquad
+ (s_e,1,R_e)\quad(1\leq e\leq R).
+\]
+Pad to $N=2^{\lceil\log_2(T+1+R)\rceil}$ with copies of
+$(0,0,P[0])$. Here $u=1$ marks a query, not a source. Dummy records
+duplicate a valid source, so they introduce no extra address or value.
+Assume $T<q$, so real source addresses are distinct field elements.
+
+Use a fixed bitonic switching topology. Its switch choices can sort
+the headers $(a,u)$ lexicographically, placing each source before all
+queries at that address. The topology depends only on $N$; switch
+bits, header wires, and header auxiliaries are committed in round~1.
+The table values, query values, and payload routing wires are committed
+in round~2. Switch choices depend only on the positions, not on $P$.
+The input position wires are tied to the existing committed boundaries;
+the input source payloads are tied to the enforced prefix table.
+
+\paragraph{Quadratic routing and read constraints.}
+At each switch with Boolean control $b$, route every header or payload
+coordinate $x,y$ through
+\[
+ z=b(y-x),\qquad x'=x+z,\qquad y'=y-z.
+\]
+Introduce a linear difference wire for $y-x$. This gives one quadratic
+product and three linear ties per coordinate. The same $b$ routes
+the address, query flag, and every payload coordinate. For the final
+records $(a_i,u_i,v_i)$, impose
+\[
+ u_0=0,\qquad
+ u_i(a_i-a_{i-1})=0,\qquad
+ u_i(v_{i,k}-v_{i-1,k})=0
+ \quad(i\geq1,\ 1\leq k\leq d).
+\]
+Boolean query flags follow from the Boolean switches and the fixed
+Boolean input flags. All constraints have degree at most two.
+No probabilistic projection or lookup is used for these reads.
+
+\begin{lemma}[Exact read binding]
+\label{lem:exact-private-reads}
+If the routing and adjacency constraints hold, every input query
+satisfies $s_e\in\{0,\ldots,T\}$ and $R_e=P[s_e]$ over the field.
+Conversely, all valid reads admit a satisfying routing witness, including
+repeated positions and endpoint reads. The public layout is independent
+of the read positions and table contents.
+\end{lemma}
+\begin{proof}
+A Boolean switch is either identity or transposition, so the complete
+network permutes whole records exactly. Consider any final query.
+It is not at position zero. Its adjacency constraints equate its
+address and full payload to the preceding record. Following a chain
+of queries strictly decreases the position and therefore reaches a
+source. Every source is an original table row or an exact copy of
+row zero. Thus the query equals a valid source at the same address.
+Exact permutation carries this equality back to the original query.
+For completeness, a bitonic topology can sort the headers, putting
+sources before queries at each address; correct query values then
+satisfy the adjacent ties. Soundness does not require proving
+that the final records are sorted: the acyclic equality chains suffice.
+All wires and constraints are allocated from public $T,R,d$ alone.
+\end{proof}
+
+\paragraph{Cost and consequence for T9.}
+Writing $N=2^k$, the bitonic topology has $k(k+1)/2$ stages and
+$J=Nk(k+1)/4$ switches. There are $J$ Boolean switch checks,
+$(d+2)J$ routing products, and $(N-1)(d+1)$ adjacency products,
+plus the stated linear ties and input bindings. This is
+$O((T+R)(d+1)\log^2(T+R))$ constraints and witness slots.
+The underlying topology is the classical bitonic sorting network
+(Batcher, 1968, \emph{Sorting Networks and Their Applications},
+doi:10.1145/1468075.1468121). This is an alternative to
+$O(RTd)$ one-hot reads, not an assertion that it is cheaper at every
+finite shape. A public shape-based choice can select either exact
+implementation without leaking hidden boundaries.
+
+Use the same exact reader for the gate/up prefix over sorted inputs
+and the down prefix over sorted Hadamard outputs. It adds no read-specific
+statistical error beyond the underlying constraint argument and does
+not require another commitment/challenge round. The remaining T9
+permutation and matrix checks still need their own soundness terms.
+
+The complete three-product composition, including the router interface,
+fixed-point remainders, no-wrap bounds, and the permutation error ledger,
+is proved in Section~\ref{sec:t9-complete}. This reader lemma alone
+certifies only its stated table-read relation.
+
+% ---- End 12-exact-private-prefix-reads.tex ----
+
+
+% ---- Inlined manuscript content: 14-t9-composition-proof.tex ----
+% Detailed expert-execution proof.
+\subsection{Complete T9 constraints, composition, and cost}
+\label{sec:t9-complete}
+
+We prove Theorem~\ref{thm:t9} for the precise integer relation in
+Definition~\ref{def:t9-relation}. The statement concerns the public
+quantized activation graph, not real-valued or floating-point SiLU.
+The original input/output order and the sorted internal order must not
+be mixed: only $X,Y$ need original and sorted copies; every internal
+stage uses the same sorted token index.
+
+\paragraph{Public parameters and lifting conditions.}
+Assume $q$ is prime, $1\leq T<q$, and $2(E-1)<q$, with $E<q$.
+Every kept output of a rescaled operation has a signed $w$-bit range
+$[-2^{w-1},2^{w-1})$. For each matrix product with inner cap $K$ and
+verified input bounds $|A_{ik}|\leq a$, $|B_{kj}|\leq b$, require
+\[
+ 2^w<q,\qquad Kab+\Delta 2^{w-1}<q.
+\]
+For the Hadamard product use $K=1$ and the verified bounds on $S,U$.
+The widths and bounds may differ between operations. The compiler must
+check these inequalities at public caps and enforce the ranges on the
+same committed words that appear in the arithmetic constraints.
+The public activation graph must have one output for each permitted
+gate input. If a profile uses an interval relation or auxiliary table
+keys instead, that complete relation must replace graph membership in
+Definition~\ref{def:t9-relation}; determinism cannot simply be assumed.
+
+\begin{lemma}[Routing counts determine the blocks]
+\label{lem:t9-blocks}
+Suppose the Boolean routing constraints, boundary equalities, tuple
+permutation, and sorted-difference constraints hold exactly. Then
+$\tau$ is a permutation of $\{0,\ldots,T-1\}$,
+$a_j=e(\tau_j)$, and $a_j=e$ exactly for
+$s_e\leq j<s_{e+1}$, as integer indices.
+\end{lemma}
+\begin{proof}
+Because $E<q$, a sum of $E$ Boolean bits equals $1$ in the field only
+when exactly one bit is one. The token labels in the original tuples
+are distinct since $T<q$. Tuple equality therefore gives a unique
+matching original token for every sorted row, including its expert
+label. In particular $a_j\in[0,E-1]$. If $a_{j+1}<a_j$, its field
+difference is at least $q-(E-1)>E-1$, contradicting its prescribed
+range. Thus the labels are nondecreasing as integers. Their
+multiplicities are the integer counts $n_e$. The boundary recurrence
+starts at zero, and every partial sum is at most $T<q$, so it has no
+wraparound. A sorted sequence with those counts has precisely the
+stated intervals. This also handles empty experts and repeated
+boundaries.
+\end{proof}
+
+\paragraph{Permutation constraints and their timing.}
+Use fresh independent vectors $r_X,r_Y\in\mathbb F^d$ and scalars
+$\beta,\zeta\in\mathbb F$, independent also of the product
+challenges. Enforce the row projections linearly and set
+\begin{align*}
+ u_t&=t+\beta e(t)+\beta^2(X_tr_X)+\beta^3(Y_tr_Y),\\
+ v_j&=\tau_j+\beta a_j+\beta^2(\tilde X_jr_X)
+                          +\beta^3(\tilde Y_jr_Y).
+\end{align*}
+Introduce inverses satisfying
+$(\zeta-u_t)z_t=1$, $(\zeta-v_j)\tilde z_j=1$, and
+$\sum_tz_t=\sum_j\tilde z_j$. Zero denominators admit no satisfying
+witness. These coins are sampled independently in the proved protocol;
+public-seed expansion requires the separate analysis described in
+Section~\ref{sec:security-details}.
+Every projected row and tuple coordinate is fixed in round~1 or
+uniquely derived from it. No inverse witness changes the tuple it
+purports to settle.
+
+\begin{lemma}[Permutation error]
+\label{lem:t9-permutation}
+For fixed round-1 data, if the complete tuples are not equal as
+multisets, the permutation constraints accept with probability at most
+$(7T+1)/q$ under the stated challenge model.
+\end{lemma}
+\begin{proof}
+First match labels $(t,e(t))$. A sorted label that has no matching
+original, a repeated token, or a missing token already makes the
+projected tuple multisets unequal. Otherwise each sorted row has one
+possible original match. For a nonzero row difference, a uniform
+projection vanishes with probability $1/q$. A union bound over the
+two row families gives $2T/q$.
+
+Condition on the projections not hiding a mismatch. View each
+projected tuple as the polynomial $u(\beta)$ or $v(\beta)$ of degree
+at most three. Distinct tuples give distinct polynomials. Unique
+factorization over $\mathbb F(\beta)$ shows that
+$\prod_t(z-u_t(\beta))$ and $\prod_j(z-v_j(\beta))$ differ.
+At least one coefficient in $z$ is a nonzero polynomial in $\beta$
+of degree at most $3T$, so specialization makes the multisets equal
+with probability at most $3T/q$.
+
+Condition next on distinct compressed multisets, and put
+$U(z)=\prod_t(z-u_t)$, $V(z)=\prod_j(z-v_j)$.
+The sum of inverses tests $U'(\zeta)/U(\zeta)=V'(\zeta)/V(\zeta)$.
+The numerator $U'V-V'U$ has degree at most $2T-2$ and is nonzero:
+a value with different multiplicities contributes a nonzero residue
+to the difference of logarithmic derivatives. Its multiplicity
+difference cannot vanish modulo $q$ because $T<q$.
+Thus a fresh $\zeta$ passes with probability at most $(2T-2)/q$;
+poles reject. We use the conservative allowance $(2T+1)/q$.
+Adding the three contributions gives $(7T+1)/q$.
+For honest equal multisets there are at most $2T$ listed poles, giving
+the stated $2T/q$ completeness allowance. This is an abort event,
+not a soundness failure; retries are separate protocol attempts.
+\end{proof}
+
+\paragraph{Exact reads shared by the three products.}
+Apply Lemma~\ref{lem:exact-private-reads} to the width-$(d+f)$ table
+$P[k]=(P_X[k],P_H[k])$, $0\leq k\leq T$, and the $E+1$ requests
+$s_0,\ldots,s_E$. The prefix recurrences, their zero initial rows,
+and every input binding to the network are constraints. Query
+positions and every switch/header wire belong to round~1. Every
+payload channel uses those same switches in round~2. The query outputs
+are tied to the values used to form $c^X,c^H$.
+Consequently both prefixes are read exactly, even though their values
+depend on $\lambda$. One combined network suffices: its header order
+depends only on the boundaries, not on either payload. A projection of
+a freely chosen round-2 read would not establish this implication.
+
+\begin{lemma}[Three product checks]
+\label{lem:t9-products}
+For fixed round-1 data with correct blocks and exact reads, a false
+gate, up, or down field product is accepted by all three pins with
+probability at most $3\delta$, where $\delta=2/q-1/q^2$.
+\end{lemma}
+\begin{proof}
+For branch $b$, let $A^b=\tilde X$ for $b=g,u$ and $A^d=H$.
+Let $D^g=\Delta G+R^g$, $D^u=\Delta U+R^u$, and
+$D^d=\Delta\tilde Y+R^d$. Define the residual row
+$F^b_j=D^b_j-A^b_jW^b_{a_j}$.
+All its entries are fixed in round~1. Exact reads and
+Lemma~\ref{lem:t9-blocks} turn the branch pin into
+$\lambda^\top F^b\rho_b=0$.
+If $F^b\ne0$ has rank $h\geq1$, a uniform $\rho_b$ gives
+$F^b\rho_b=0$ with probability $q^{-h}$; otherwise an independent
+uniform $\lambda$ annihilates it with probability $1/q$.
+The acceptance probability is
+$q^{-h}+(1-q^{-h})/q\leq\delta$.
+The three bad events can be dependent because $\lambda$ is shared;
+the union bound still gives $3\delta$. One may equivalently analyze
+their union without conditioning on the permutation coins, which are
+independent of these product coins.
+\end{proof}
+
+\begin{proof}[Theorem~\ref{thm:t9}]
+Exclude commitment/argument failures and failures of the auxiliary
+subarguments, paying $\epsilon_{\rm arg}+\epsilon_{\rm aux}$.
+The Boolean, linear, and Hadamard constraints now hold, and the
+activation and range relations have their declared meanings.
+Lemma~\ref{lem:t9-permutation} pays $(7T+1)/q$ to establish the full
+row permutation. Lemma~\ref{lem:t9-blocks} then fixes every block;
+Lemma~\ref{lem:exact-private-reads} fixes every read with no new
+statistical error. Lemma~\ref{lem:t9-products} pays $3\delta$ for
+the three products. The pointwise constraints join the gate output
+to its activation, the activation and up output to the Hadamard, and
+the Hadamard output to the down product, using identical committed
+words at each interface.
+
+For any rescaled scalar product $z$, its field equality is
+$z=\Delta c+r$. The verified bounds give
+$|z-(\Delta c+r)|\leq Kab+\Delta2^{w-1}<q$, so field equality
+implies integer equality. The condition $0\leq r<\Delta$ forces
+$c=\lfloor z/\Delta\rfloor$ and $r=z-\Delta c$, also for negative
+$z$. Apply this to gate, up, down, and the Hadamard. Inverting the
+proved token permutation gives Definition~\ref{def:t9-relation} in
+the original order. Summing the paid errors proves soundness.
+
+For completeness, sort honest tokens by their selected experts, use
+their cumulative counts as boundaries, compute the ordinary
+fixed-point trace and its remainders, and sort the reader headers
+source-first at each address. All exact constraints and product pins
+hold. The inverse witnesses exist unless a pole is sampled, with
+the stated bound. The argument's own completeness conditions still
+apply.
+
+Finally, every variable length, constraint family, switch topology,
+and challenge domain is fixed by $(T,E,d,f)$ and the public profile.
+Hidden routing changes their values only. The underlying ZK simulator
+and commitment-hiding assumption therefore hide this witness under
+the same permitted-output, persistent-opening, and metadata conditions
+as the envelope theorem. Generating a witness with data-dependent
+timing is not covered by this layout argument.
+\end{proof}
+
+\paragraph{Composing routing and architecture masks.}
+The theorem certifies the expert selected by the committed $m$, not
+that the selection maximizes a score. A router claim must constrain
+these same bits to its argmax result. If an expert-activity indicator
+$\gamma^E$ is hidden, enforce $m_{t,e}(1-\gamma^E_e)=0$.
+The input, internal, and output dimension indicators must be shared
+with the relevant weight masks and local activation/range claims.
+In particular gate and up use the same $f$ indicator, and the down
+product consumes the masked Hadamard output at that width. With these
+ties, composition is conjunction of relations on common variables;
+its soundness errors add without an independence assumption. No claim
+about top-2 routing follows from this top-1 theorem.
+
+\paragraph{Constraint and witness counts.}
+The following counts exclude row-packing overhead and the backend's
+range/activation lookup auxiliaries. They distinguish unavoidable
+model storage from routing and read machinery.
+\begin{itemize}
+\item The weights occupy $3Edf$ field slots, and routing occupies
+$TE$ bits. Sorted input/output copies occupy $2Td$ slots in addition
+to original $X,Y$. The internal retained arrays $G,U,S,H$ occupy
+$4Tf$ slots; remainders occupy $3Tf+Td$ slots. These arrays are
+committed once, not once per expert.
+\item Counts, boundaries, token labels, expert labels and difference
+words use $O(T+E)$ slots before their range auxiliaries. A one-hot
+reference for each sorted difference may instead use $(T-1)E$ bits;
+this is not the cost of the table-based implementation.
+\item Shared prefixes occupy $(T+1)(d+f)$ slots, and boundary values
+occupy $(E+1)(d+f)$ slots. Block sums occupy $E(d+f)$ slots.
+Weight projections and pin products each occupy $E(2d+f)$ slots.
+They use $E(2d+f)$ quadratic product checks. The local Hadamard
+uses another $Tf$ product checks; affine right sides can be substituted.
+\item Set $N=2^{\lceil\log_2(T+E+2)\rceil}$ and $k=\log_2N$.
+A fixed bitonic network has
+$k(k+1)/2$ stages and $J=Nk(k+1)/4$ switches. Shared headers give
+$J$ Boolean checks and $(d+f+2)J$ routing products. Adjacency adds
+$(N-1)(d+f+1)$ nontrivial products. Each routed coordinate also
+needs a difference wire, two output wires, and three linear ties;
+the exact reference may retain extra copies for alignment.
+\item Permutation projection, tuple, and inverse witnesses use $O(T)$
+slots after the sorted matrices are counted. There are $2T$ inverse
+products and one inverse-sum equality. Forming row projections and
+the weight projections still requires linear work in the matrix
+entries; quadratic-check counts are not prover-time measurements.
+\end{itemize}
+Thus the activation trace loses the multiplicative $E$ factor, while
+weights, one-hot routing, and the exact reader retain their displayed
+costs. Fixed-layout allocation also charges empty experts. A complete
+backend cost includes range queries, table sizes, packing, commitment
+work, and the chosen soundness target.
+
+% ---- End 14-t9-composition-proof.tex ----
+
+
+\section{Envelope bindings and composition}
+\label{app:bindings}
+
+% ---- Inlined manuscript content: 15-envelope-binding-proofs.tex ----
+\subsection{Local bindings and their composition}
+\label{sec:envelope-bindings}
+
+We prove the local bindings used by the envelope construction and
+state the conditions for their composition on shared witness variables.
+
+\begin{lemma}[Indicators and one-hot selectors]
+For $D<q$, the constraints $\gamma_i^2=\gamma_i$ and
+$\gamma_{i+1}(1-\gamma_i)=0$ characterize exactly
+$\gamma=1^d0^{D-d}$, with integer $d=\sum_i\gamma_i$.
+For $t<q$, Boolean selectors $s_1,\ldots,s_t$ satisfying
+$\sum_js_j=1$ select exactly one index. These are exact implications.
+\end{lemma}
+\begin{proof}
+Over a field, $z^2=z$ implies $z\in\{0,1\}$. A one cannot follow a
+zero in $\gamma$, so its support is a prefix; every prefix satisfies
+the constraints. The cap $D<q$ identifies its field sum with its
+integer length. The integer selector sum lies in $[0,t]$; since
+$t<q$, equality to one modulo $q$ is equality to one as an integer.
+\end{proof}
+
+\begin{lemma}[Masked projections and batching]
+For each check indexed by $c$, let round~1 fix a matrix $X_c$ and a
+row mask $\mu_c$ selecting its inactive rows. Set
+$Z_c=\operatorname{diag}(\mu_c)X_c$.
+Enforce $v_c=X_c\varphi_c$, $w_c=\mu_c\circ v_c$ exactly, and
+let $\theta_c,\varphi_c$ be independent uniform challenges. If
+$Z_c\ne0$, the pin $\theta_c^\top w_c=0$ passes with probability
+at most $\delta=2/q-1/q^2$.
+Replacing all pins by $\sum_c r_c\theta_c^\top w_c=0$, with fresh
+independent uniform $r_c$, gives error at most $\delta+1/q$ whenever
+any $Z_c\ne0$.
+\end{lemma}
+\begin{proof}
+The pin is $\theta_c^\top Z_c\varphi_c$. A rank-$h$ nonzero matrix
+annihilates $\varphi_c$ with probability $q^{-h}$; otherwise a uniform
+$\theta_c$ annihilates its nonzero image with probability $1/q$.
+This gives $q^{-h}+(1-q^{-h})/q\leq\delta$.
+For batching, fix one nonzero $Z_c$. Except with probability $\delta$,
+the vector of individual pin values is nonzero. A fresh uniform
+linear combination then vanishes with probability $1/q$. The defining
+equations are essential: the prover cannot choose the $w_c$ freely
+after seeing the combining coins. Column masks follow by transposition.
+\end{proof}
+
+\begin{lemma}[Restricted selections, lookups, and constants]
+Assume at least one active lane and verified integer scores in
+$[-2^{w-1},2^{w-1})$. Biasing inactive scores by $-B$, $B\geq2^w$,
+preserves the active argmax under the same public tie-breaking rule,
+provided all comparison/gap arithmetic is range-checked without wrap.
+For a function table $\mathcal T$ containing $(k_0,f(k_0))$, let $k$
+be the proposed key, $k_0$ a public valid fallback key, and $\gamma$
+the Boolean activity bit. With effective key $k'$, table value $v'$,
+and masked output $v$, the constraints
+$k'=\gamma k+(1-\gamma)k_0$, $(k',v')\in\mathcal T$,
+$v=\gamma v'$ preserve active lookups and make inactive outputs zero.
+Finally $c=a\sum_i\gamma_i+b$ uniquely binds a dimension-dependent
+affine constant for public $a,b$.
+\end{lemma}
+\begin{proof}
+An inactive biased score is at most $2^{w-1}-1-B<-2^{w-1}$,
+strictly below every active score; active scores and their tie order
+are unchanged. The score span is less than $B+2^w$, which must be
+included when choosing the integer comparison window.
+For $\gamma=1$, the lookup equations give $k'=k$, $v=v'=f(k)$.
+For $\gamma=0$, they give $k'=k_0$ and $v=0$, even when
+$f(k_0)\ne0$. The affine constant has only its displayed field value;
+when integer semantics are required, its range/lifting obligation is
+part of the consuming claim.
+\end{proof}
+
+\paragraph{Hidden table choice.}
+For a public family of functions $f_s$, the union table $\mathcal T$
+contains triples $(s,k,f_s(k))$; the function selector
+$s$ is committed before the table challenge and shared across all
+queries belonging to the same choice. For a query value $v$, fold the
+triple $(s,k,v)$ using a uniform field challenge $\beta$ as
+$s+\beta k+\beta^2v$. For a fixed false triple, equality to a given
+table entry is a nonzero polynomial of degree at most two in $\beta$.
+Thus collision with any table entry has probability at most
+$2|\mathcal T|/q$. Adding the chosen lookup backend's proved settlement
+error gives the table bound. This reduction presumes that query words
+are fixed before $\beta$ and that the backend enforces its multiplicity,
+range, and zero-denominator conditions; it does not prove an arbitrary
+lookup implementation sound.
+
+\begin{lemma}[Private wiring]
+Let round~1 fix a consumer input matrix $I$, candidate producer output
+matrices $O_1,\ldots,O_t$ of the same shape, and a one-hot selector $s$,
+with $t<q$. For a column-dimension challenge $\rho$, enforce the
+projection auxiliaries $p_j=O_j\rho$, $m_j=s_jp_j$, and
+$I\rho=\sum_jm_j$ using a fresh uniform $\rho$. If
+$I\ne O_{j^*}$ for the selected $j^*$, acceptance has probability
+at most $1/q$.
+\end{lemma}
+\begin{proof}
+The exact ties reduce the vector equality to
+$(I-O_{j^*})\rho=0$. A fixed nonzero row vanishes with probability
+$1/q$; accepting all rows implies accepting that row. A per-row union
+bound is also valid, but unnecessary for this single matrix relation.
+\end{proof}
+
+\paragraph{Identity extensions.}
+For the supported residual profile, zero attention output weights and
+zero expert down weights force both residual contributions to zero,
+so the output is the input. With canonical fixed-point remainders,
+a zero product gives zero kept output. Completeness additionally
+requires satisfiable normalization, activation, and softmax claims at
+the intermediate values. In particular active normalization widths
+must be positive, its denominator bounds must hold, and public tables
+must contain the required keys. Intermediate lookup values need not
+be zero. Subject to these profile conditions, assigning their valid
+claim witnesses establishes an identity extension. Its entire padded
+trace still incurs cost; no zero-cost depth-hiding claim follows.
+
+\begin{proposition}[Composition on shared model variables]
+\label{prop:envelope-composition}
+Fix a public profile and cap-shaped claim graph. Suppose each node
+certifies its declared relation with error at most $\epsilon_v$, every
+edge uses identical producer/consumer words or a proved private-wiring
+relation, and every use of a model dimension or selector shares its
+committed value. Enforce all profile compatibility equations and all
+necessary positivity and integer lifting conditions. Then the graph
+certifies the conjunction of those relations with error at most
+$\epsilon_{\rm arg}+\sum_v\epsilon_v$, counting shared checks once.
+\end{proposition}
+\begin{proof}
+Exclude the underlying argument/commitment failure and the union of
+local false-acceptance events. Every node relation then holds on one
+common witness. Exact ties make their interfaces agree, so their
+conjunction is the declared graph relation. Shared indicators ensure
+one compatible architecture rather than independently chosen local
+shapes. No independence of the error events is required. This
+proposition does not discharge a missing per-operation lemma: the
+public profile must supply the relations and bounds to which it is
+applied.
+\end{proof}
+
+\subsection{Proof of the envelope theorem}
+\label{sec:envelope-theorem-proof}
+\begin{proof}[Theorem~\ref{thm:envelope}]
+For completeness, embed an admitted active execution in the public
+layout using its shared dimensions and selectors. Set canonical
+padding to zero and proceed in topological order. The lemmas in
+Appendix~\ref{app:operations} preserve active values and required zeros
+through the arithmetic and normalization operations. Inactive activation values are masked
+or annihilated; inactive heads have valid softmax witnesses by the
+endpoint contract and zero attention output because their value
+matrices vanish. The fixed mask leaves active heads unchanged. T9's
+honest sorting and exact-reader witnesses realize the selected
+experts, while active token selectors preserve embedding and output
+indices. Extend unused layers by identity witnesses and copy selected
+producer outputs along graph edges. All witnesses lie in their
+admitted domains by the range and table contracts, and the public
+predicate is preserved. Construct the challenge-dependent auxiliaries
+from this fixed trace. A union bound over local completeness exceptions,
+including lookup poles, and underlying argument rejection gives the
+claimed acceptance probability.
+
+For soundness, exclude the underlying argument/commitment failure.
+Exact constraints bind every auxiliary to the common round-1 trace
+and the prescribed challenges. Each false local relation passes with
+probability at most $\epsilon_g$. A union bound gives $\sum_g\epsilon_g$
+without an independence assumption. Outside these failures, shared indicators specify one
+compatible architecture, and padding cannot affect active results.
+Range checks lift the arithmetic to integers; table and comparison
+checks enforce the declared functions and selections. T9 shares its
+routing bits and operands with the surrounding graph. Inductively,
+each consumer receives its selected producer's certified output and
+satisfies its declared relation, including the final public predicate.
+This is Proposition~\ref{prop:envelope-composition}, counting shared
+checks and checks inside T9 only once.
+
+For privacy, apply Lemma~\ref{lem:privacy-hybrid} at the common public
+layout: simulate the first proof, switch the hiding roots, and reverse
+the second simulation. The three costs give the bound. Joint adaptive
+simulation and hiding under cumulative openings give the lifecycle claim.
+\end{proof}
+
+% ---- End 15-envelope-binding-proofs.tex ----
+
+
+% ---- Inlined manuscript content: 19-fused-output-details.tex ----
+\subsection{Affine elimination and integer rescaling}
+\label{sec:fused-details}
+The integer product before rescaling can be reconstructed from the kept
+output and the remainder. We therefore check that reconstructed value
+directly, saving a redundant committed matrix. The range constraints
+make this representation unique
+once the field equality is lifted to an integer equality.
+
+For a rescaled matrix product with public \(r>0\), commit the output
+\(\bar C\), remainder \(\bar C_{\mathrm{low}}\), and range auxiliaries
+before the operation challenges. Here \(\bar C_{\rm low}\) denotes
+the remainder matrix \(\bar R\) from the main text.
+Signed \(w\)-bit outputs can be checked
+by the shifted word \(C_{\mathrm{shift}}=C+2^{w-1}\) in \([0,2^w)\).
+Define the virtual
+matrix \(D=2^r\bar C+\bar C_{\mathrm{low}}\). Retain the projections
+\(u=\lambda^\top\bar A\), \(y=\bar B\rho\), \(p=u\circ y\),
+but use the single pin
+\[
+ \sum_t p_t
+ =2^r\lambda^\top\bar C\rho
+   +\lambda^\top\bar C_{\mathrm{low}}\rho.
+\]
+Retain \(0\leq C_{\mathrm{low}}<2^r\), the shifted-output tie,
+and both range checks. The unfused relation additionally commits
+\(C_{\mathrm{full}}\), enforces \(C_{\mathrm{full}}=D\) entrywise,
+and projects \(C_{\mathrm{full}}\) in the product check.
+
+\begin{lemma}[Affine full-product elimination]
+\label{lem:fused-details}
+For each fixed challenge, the fused constraints are exactly the projection
+of the unfused constraints onto the retained witness. Their Freivalds error is
+unchanged, at \(\delta=2/q-1/q^2\).
+\end{lemma}
+\begin{proof}
+The eliminated variable has exactly one possible value under the unfused
+entrywise ties: \(C_{\mathrm{full}}=D\). Substituting it gives the fused
+pin; any fused witness extends by that value. The residual
+\(D-\bar A\bar B\) is fixed before \(\lambda,\rho\), so a nonzero
+residual passes with probability at most \(\delta\). No constraint degree
+or challenge ordering changes.
+\end{proof}
+
+For integer rounding with inner dimension cap \(K\), if verified inputs satisfy \(|A_{it}|\leq a\),
+\(|B_{tj}|\leq b\), sufficient no-wrap conditions are
+\[
+ 2^w<q,\qquad Kab+2^{r+w-1}<q.
+\]
+They lift the field product to integer equality and force the unique quotient
+and remainder, including negative inputs. In padded output cells, \(AB=0\)
+then forces both retained words to zero; no output mask is needed. Merely
+retaining ranges without a valid lifting bound is insufficient.
+
+Eliminating an eligible \(M\times N\) full product saves exactly \(MN\)
+field elements and \(MN\) linear ties. Elimination requires that every
+other use of the full product be replaced by the same affine expression.
+Range constraints and
+lookup queries are retained.
+
+% ---- End 19-fused-output-details.tex ----
+
+
+\section{Compatible sampling and witness-cost proofs}
+\label{app:sampling}
+
+% ---- Inlined manuscript content: 13-compatible-sampling-and-cost.tex ----
+\subsection{Compatible shapes and witness-cost optimality}
+\label{sec:compatible-sampling}
+
+We define admissible closures of sampled shapes, prove their privacy
+and monotone-cost properties, and derive the finite moments and
+catalog recurrence used in the main text.
+
+\begin{definition}[Public compatibility map]
+Fix a public profile, a finite rectangle of candidate cap vectors,
+and its admissible shapes $\mathcal F$. A compatibility map $C$ uses
+only the sampled cap vector and public profile, and satisfies
+$C(s)\in\mathcal F$ and $C(s)\geq s$ coordinatewise. It is monotone
+if $s\leq t$ implies $C(s)\leq C(t)$. A least compatibility closure
+maps each $s$ to the least admissible shape dominating it.
+\end{definition}
+
+\begin{lemma}[Existence of the least closure]
+If $\mathcal F$ contains the top cap and is closed under componentwise
+minimum, its least compatibility closure is
+\[
+ C(s)=\bigwedge\{c\in\mathcal F:c\geq s\}.
+\]
+It is monotone and idempotent.
+\end{lemma}
+\begin{proof}
+The candidate set contains the top cap and is finite. Closure under
+componentwise minimum keeps its meet in $\mathcal F$; every candidate
+dominates $s$, so the meet does too and is the least such candidate.
+If $s\leq t$, the candidates for $t$ form a subset of those for $s$,
+giving $C(s)\leq C(t)$. Since $C(s)$ is already admissible, its least
+admissible dominator is itself, so $C(C(s))=C(s)$.
+\end{proof}
+
+For fixed-head-dimension MHA, an explicit closure is
+\[
+ H'=\max\{H,\lceil D/d_h\rceil\},\qquad D'=d_hH',
+\]
+assuming aligned top caps and a public output grid admitting these
+values. Alternatively, sample heads alone and derive $D'=d_hH'$;
+the active equality is enforced through the shared indicators.
+For a profile without a least admissible dominating shape, a fixed
+public choice of a dominating shape still preserves privacy, but the
+monotone-cost optimality below requires a monotone choice.
+
+\begin{proposition}[Compatible sampling and conditional zero knowledge]
+\label{prop:compatible-sampling}
+Sample raw caps $S_e$ independently using clipped GEO with parameters
+$\alpha_e\in(0,1)$, and publish only $C(S)$. For two models in the
+same public profile whose raw bucket distances are $k_e$, the TV
+distance between published shapes is at most
+\[
+ 1-\prod_e\alpha_e^{k_e}.
+\]
+If each compatible shape satisfies the joint commitment-hiding,
+multi-theorem zero-knowledge, and public-metadata conditions of
+architecture privacy, the full proof views have this bound plus the
+cryptographic errors, for the same permitted public information.
+One shape is reused for the entire linked model lifecycle.
+\end{proposition}
+\begin{proof}
+Take independent maximal couplings of the raw coordinates. For GEO
+each coordinate matches with probability
+$\alpha_e^{k_e}$; independent coordinate couplings match all raw
+coordinates with probability $\prod_e\alpha_e^{k_e}$. Applying the
+same public map $C$ cannot turn a match into a mismatch. Extensivity
+and admissibility give completeness. On matching compatible shapes,
+the commitment-hiding and simulation hybrids give indistinguishable views;
+the remaining mass is bounded by the coupling failure probability.
+For multiple proofs, apply the multi-theorem simulator to the entire
+view conditioned on the single shape, rather than drawing a new shape.
+\end{proof}
+
+This proof permits a fixed public post-processing kernel too. It does
+not justify repeated sampling conditioned on a hidden-model acceptance
+test. Public profiles are a separate leakage channel: if $P$ is a
+deterministic public profile of catalog model $M$, then
+$I(M;P,\sigma)=H(P)+I(M;\sigma\mid P)$.
+
+\paragraph{Increasing-cost optimality.}
+Expected overshoot counts the thresholds crossed by a published bucket.
+An increasing cost counts the same crossings with different nonnegative
+weights. The original tail lower bounds therefore apply to both.
+
+\begin{theorem}[Frontier for every increasing cost]
+\label{thm:monotone-frontier}
+On buckets $0,\ldots,B$, assume the concave profile $f$ of the frontier
+theorem. Let $c(0),\ldots,c(B)$ be any nondecreasing cost sequence.
+At true bucket $i$, every $f$-private one-sided mechanism $J$ satisfies
+\[
+ \mathbb E[c(J)]\geq c(i)+
+ \sum_{k=1}^{B-i}\bigl(c(i+k)-c(i+k-1)\bigr)(1-f(k)).
+\]
+The clipped survival mechanism attains equality for every $i$ and
+every such cost simultaneously. It is stochastically minimal, not
+merely minimal in expected bucket overshoot.
+\end{theorem}
+\begin{proof}
+The frontier converse gives
+$\Pr[J\geq i+k]\geq1-f(k)$. The finite tail identity
+\[
+ \mathbb E[c(J)]=c(i)+
+ \sum_{k=1}^{B-i}\bigl(c(i+k)-c(i+k-1)\bigr)\Pr[J\geq i+k]
+\]
+and nonnegative increments prove the inequality. The clipped survival
+mechanism has exactly those tails, so equality holds for all increasing
+costs. This also proves stochastic minimality.
+\end{proof}
+
+\begin{corollary}[Independent coordinates and compatible witness cost]
+For independently sampled coordinates, each satisfying its own concave
+TV profile, applying the frontier mechanism in each coordinate
+minimizes $\mathbb E[W(C(S))]$ whenever $W$ and $C$ are coordinatewise
+nondecreasing. This is optimality within the class of independent raw
+coordinate mechanisms with the specified profiles.
+\end{corollary}
+\begin{proof}
+Replace one raw marginal at a time by its stochastically minimal
+frontier distribution. With all other coordinates fixed, the composed
+cost is nondecreasing in that coordinate. Independence allows averaging
+this inequality over the other coordinates. Repeating over coordinates
+proves the claim. It makes no claim about correlated mechanisms.
+\end{proof}
+
+The restriction to independent raw coordinates is substantive. It lets
+us replace one marginal without changing the distribution of the
+remaining coordinates. The public closure can correlate the final
+caps, but the proof already includes its effect through $W(C(S))$.
+
+\paragraph{Exact finite moments and polynomial accounting.}
+The expectation of a nonlinear cost is generally not its value at the
+expected dimensions. We compute the required moments before combining
+cost terms.
+
+For clipped GEO started at bucket $i$, let $t=B-i$. On any finite grid,
+the exact $p$th moment is
+\[
+ \mu_p(i)=(1-\alpha)\sum_{k=0}^{t-1}\alpha^k g_{i+k}^p
+             +\alpha^t g_B^p.
+\]
+The sum covers outputs below the cap. The final term includes all
+overshoots that were clipped to the cap; dropping it would lose
+probability mass and understate cost.
+For a geometric grid of ratio $\rho$, set $r=\alpha\rho^p$. Then
+\[
+ \frac{\mu_p(i)}{g_i^p}=
+ \begin{cases}
+ (1-\alpha)(1-r^t)/(1-r)+r^t,&r\ne1,\\
+ (1-\alpha)t+1,&r=1.
+ \end{cases}
+\]
+On a grid with successive ratios at most $\rho$ this becomes an upper
+bound. A bound independent of the distance to the cap requires $r<1$;
+the second moment needs $\alpha\rho^2<1$, which is stronger than the
+first-moment condition. Finite-cap expectations remain well-defined
+when that condition fails.
+
+For a polynomial cost $W(s)=\sum_{\nu}c_\nu\prod_e s_e^{p_{\nu,e}}$,
+let $c_\nu$ be its coefficients and $p_{\nu,e}$ its nonnegative integer
+exponents. Write $\mu_{e,p}=\mathbb E[S_e^p]$ for coordinate $e$'s
+moment. For independent raw coordinates $S=(S_e)_e$, the exact expectation is
+\[
+ \mathbb E[W(S)]=\sum_\nu c_\nu\prod_e\mu_{e,p_{\nu,e}}.
+\]
+For depth $L$, widths $d,f$, expert count $E$, and vocabulary size $V$,
+the all-expert weight proxy $L(4d^2+3Edf)+2Vd$ has expectation
+\[
+ 4\mu_{L,1}\mu_{d,2}
+ +3\mu_{L,1}\mu_{E,1}\mu_{d,1}\mu_{f,1}
+ +2\mu_{V,1}\mu_{d,1}.
+\]
+After a compatibility closure the coordinates can be correlated; use
+the exact finite sum $\sum_s\Pr[S=s]W(C(s))$, or eliminate linked
+coordinates before taking moments. Substituting mean dimensions into
+$W$ misses both higher moments and these correlations. These formulas
+account for committed slots; conversion to proof bytes, time, and
+memory requires the backend's own cost model.
+
+\paragraph{Catalog partitions with compatibility.}
+For deterministic catalog padding, a shared release is a group label:
+the observer learns the group but no further distinction from that
+shape alone. The question is which groups satisfy every member's cost
+cap and minimize the entropy of this label.
+
+If a monotone cost $W$ and a least closure $C$ are available, a catalog
+group $G$ has least-cost decoy $d_G=C(\bigvee_{m\in G}m)$, where
+$\bigvee$ is the coordinatewise maximum of the members' shape vectors.
+Let $c_m\geq1$ be model $m$'s permitted multiplicative cost overhead.
+The group is feasible iff it has one public profile and
+$W(d_G)\leq c_mW(m)$ for every member $m$. Necessity follows because
+any compatible common decoy dominates $d_G$; sufficiency is immediate.
+For group probability $p_G=\sum_{m\in G}\pi_m$, minimize
+$\sum_G-p_G\log_2p_G$. Let $F(A)$ be the minimum sum of group entropy
+contributions for a remaining catalog subset $A$. Its recurrence is
+\[
+ F(A)=\min_{\substack{G\subseteq A\ \mathrm{feasible}\\
+                      \min A\in G}}
+ \{-p_G\log_2p_G+F(A\setminus G)\},\qquad F(\varnothing)=0.
+\]
+The probability $p_G$ is measured under the original catalog prior,
+without renormalizing on the remaining set $A$. Requiring the group
+to contain the smallest-indexed remaining model, $\min A$, avoids
+enumerating the same partition in different orders. The recurrence
+chooses that model's group, pays its entropy contribution, and solves
+the remaining models recursively.
+Any coincident decoys can be merged feasibly, so the minimum has an
+equivalent deterministic release attaining this entropy. For a single
+common multiplicative cap the binding member minimizes $W(m)$, not
+necessarily every architectural coordinate. If no least compatibility
+closure exists, group feasibility must instead search the admissible
+common shapes under the stated cost caps.
+
+
+\paragraph{Strict improvement over coordinatewise padding.}
+Let two independent coordinates be uniform on $\{1,2,4\}$, with a
+factor-two padding cap in each coordinate. For one coordinate, the
+inputs $1$ and $4$ cannot share a release. The minimum-entropy feasible
+partition therefore has masses $2/3,1/3$, attained by grouping either
+$\{1,2\}$ or $\{2,4\}$. Every coordinatewise map thus leaks at least
+$2H(2/3,1/3)\approx1.837$ bits. A joint feasible partition is
+\[
+ \{1,2\}^2,\quad \{(2,4),(4,2),(4,4)\},\quad
+ \{(1,4)\},\quad\{(4,1)\}.
+\]
+Each group can use its coordinatewise maximum under the same caps.
+The entropy is $H(4/9,3/9,1/9,1/9)\approx1.753$ bits, strictly smaller.
+This proves that the coordinatewise restriction is substantive even
+for a product prior.
+
+% ---- End 13-compatible-sampling-and-cost.tex ----
+
+
+\section{Security, leakage, and the representation floor}
+\label{app:security}
+
+% ---- Inlined manuscript content: 16-security-and-sampling-proofs.tex ----
+\subsection{Security experiment and simulation argument}
+\label{sec:security-details}
+
+\begin{definition}[Public information and architecture privacy]
+Fix the public profile, envelope or sampled cap, context length,
+argument parameters, and permitted input/output information; denote
+this non-commitment information by $p$. Two admissible witnesses
+$w_0,w_1$ may differ in architecture, weights, and private execution
+data, but must satisfy the relation with the same $p$.
+Let $\mathsf{View}(p,w_b)$ include all public commitment roots and
+proof messages, and any observable metadata. Architecture privacy
+requires that, for every efficient distinguisher $D$,
+\[
+ \left|\Pr[D(\mathsf{View}(p,w_0))=1]
+       -\Pr[D(\mathsf{View}(p,w_1))=1]\right|
+ \leq \epsilon_{\rm priv}.
+\]
+The probabilities include fresh private commitment/proof randomness
+and verifier coins. This definition compares equal permitted public
+information; it does not claim that model-dependent outputs themselves
+hide the model. For a lifecycle of proofs, use the joint view and the
+corresponding adaptive multi-theorem guarantees.
+\end{definition}
+
+\begin{lemma}[Commitments and proof simulation]
+\label{lem:privacy-hybrid}
+Suppose the joint public roots $C_b$ for $w_b$ are computationally
+indistinguishable with error $\epsilon_{\rm hide}$ at the same public
+layout. Suppose there is one efficient simulator $\mathsf{Sim}$ such
+that, for each $b$, the joint distribution of roots and proof messages
+is within computational distinguishing error $\epsilon_{{\rm zk},b}$
+of $(C_b,\mathsf{Sim}(p,C_b))$. If all additional metadata is a
+function of $p$, then architecture privacy holds with
+\[
+ \epsilon_{\rm priv}\leq
+ \epsilon_{{\rm zk},0}+\epsilon_{\rm hide}+\epsilon_{{\rm zk},1}.
+\]
+\end{lemma}
+\begin{proof}
+Replace the world-zero proof by its simulated proof, paying
+$\epsilon_{{\rm zk},0}$. Replace $C_0$ by $C_1$ while running the same
+simulator on the supplied roots. Any efficient distinguisher for this
+step would distinguish the root distributions by composing itself
+with that efficient simulator, so the step costs at most
+$\epsilon_{\rm hide}$. Finally replace the simulated world-one proof
+by the real proof, paying $\epsilon_{{\rm zk},1}$. Public metadata is
+identical in all hybrids. The triangle inequality proves the bound.
+The same argument applies to a joint lifecycle simulator and joint
+commitment-hiding experiment.
+\end{proof}
+
+This proves the privacy claim of Theorem~\ref{thm:envelope}. Hiding
+is a property of the complete commitment protocol and its private
+randomness, not a consequence of collision resistance. Reusing a
+deterministic seed or publishing a model-dependent row count is outside
+these hypotheses. For a persistent encoded block, openings from all
+linked proofs must satisfy that block's cumulative confidentiality
+budget; a per-proof opening bound is not a lifecycle bound.
+
+\paragraph{Challenge order and soundness accounting.}
+The algebraic statements condition on a round-1 witness fixed before
+the operation challenges. Every round-2 projection, prefix, tuple key,
+or other folded object must be uniquely tied to that witness and those
+challenges. Later combination and audit challenges must bind the
+messages they check. The proofs use independent uniform coins.
+Ordinary secret-key PRF security gives no reduction for expansion
+keyed by a public seed~\cite[Sec.~3.5.1]{bellare-rogaway-prf}.
+These arguments give interactive, per-attempt errors; they do not by
+themselves prove Fiat--Shamir security or a grinding bound.
+
+Let $n_{\rm mm}$ count ordinary product checks outside T9,
+$n_{\rm row}$ count row-projection checks, and $\mathcal L$ index the
+T9 layers, with $T_\ell$ token rows in layer $\ell$. Let
+$\epsilon_{\rm arg}$ bound argument/commitment failures and
+$\epsilon_{\rm coins}=0$ in the proved uniform-coin model. A nonzero
+coin-instantiation term requires a separate reduction; it cannot be
+supplied by ordinary PRF security with a revealed key.
+Let $\epsilon_{\rm lookup}$ include all range, activation,
+and other lookup failures, excluding the permutation checks already
+charged inside T9. A conservative composition ledger is
+\[
+ \epsilon_{\rm arg}+\epsilon_{\rm coins}
+ +n_{\rm mm}\delta+(\delta+1/q)+n_{\rm row}/q
+ +\sum_{\ell\in\mathcal L}(7T_\ell+7)/q
+ +\epsilon_{\rm lookup}.
+\]
+Omit the batched-mask term when no masks are used. Exact algebraic
+constraints add no separate term beyond $\epsilon_{\rm arg}$.
+Shared checks are counted once; any unshared router, output-binding,
+or other probabilistic subargument must be included in the appropriate
+term. A numerical security target requires actual query counts and
+backend parameters, rather than the field size alone.
+
+\subsection{Exact geometric leakage and repeated releases}
+\label{sec:geo-leakage-proof}
+
+On buckets $0,\ldots,B$, define the clipped geometric channel by
+\[
+ D_i(j)=
+ \begin{cases}
+ 0,&j<i,\\
+ (1-\alpha)\alpha^{j-i},&i\leq j<B,\\
+ \alpha^{B-i},&j=B,
+ \end{cases}
+ \qquad 0<\alpha<1.
+\]
+The cap atom includes the entire overshoot tail. At $i=B$ the
+distribution is the point mass at $B$.
+
+\begin{lemma}[One coordinate and repeated independent releases]
+\label{lem:geo-exact-main}
+For $i<j\leq B$, put $k=j-i$. Then
+\[
+ \mathrm{TV}(D_i,D_j)=1-\alpha^k,\qquad
+ \mathrm{TV}(D_i^{\otimes n},D_j^{\otimes n})=1-\alpha^{kn}.
+\]
+\end{lemma}
+\begin{proof}
+For every $y\geq j$, including $y=B$, the probabilities obey
+$D_i(y)=\alpha^kD_j(y)$. The total common mass is therefore
+$\sum_y\min\{D_i(y),D_j(y)\}=\alpha^k$.
+The identity $\mathrm{TV}(P,Q)=1-\sum_y\min\{P(y),Q(y)\}$ proves
+the first claim. For $n$ independent draws the same ratio is
+$\alpha^{kn}$ on the common support $\{j,\ldots,B\}^n$; outside it
+only the lower-start distribution has mass. This proves the second
+claim. The event that some release is below $j$ attains the bound.
+\end{proof}
+
+For several independent coordinates, maximal coordinate couplings give
+the bound $1-\prod_e\alpha_e^{|i_e-j_e|}$. Equality holds when the
+two bucket vectors are coordinatewise ordered: on their common
+support the likelihood ratio is the constant product above.
+For crossed bucket vectors the expression remains an upper bound;
+equality is not asserted. A public compatibility map can only reduce
+TV by post-processing, as proved in the preceding sampling appendix.
+
+\begin{lemma}[Sampling plus conditional proof privacy]
+\label{lem:sampled-view}
+Let $P_0,P_1$ be the two public-shape distributions. Suppose that,
+for every shared shape and the same permitted public information,
+the conditional complete proof views have distinguishing advantage
+at most $\epsilon_{\rm cond}$, uniformly over shared shapes.
+Then every efficient observer's distinguishing advantage is at most
+$\mathrm{TV}(P_0,P_1)+\epsilon_{\rm cond}$. Under
+Theorem~\ref{thm:envelope}, one may take
+$\epsilon_{\rm cond}=\epsilon_{{\rm zk},0}+\epsilon_{\rm hide}
++\epsilon_{{\rm zk},1}$ using uniform bounds over the public shapes.
+\end{lemma}
+\begin{proof}
+Fix an efficient observer and let $a_b(s)\in[0,1]$ be its acceptance
+probability for world $b$'s view conditioned on shape $s$. Couple
+$S_0\sim P_0$ and $S_1\sim P_1$ maximally, so
+$\Pr[S_0\ne S_1]=\mathrm{TV}(P_0,P_1)$. Its advantage is
+$|\mathbb E[a_0(S_0)-a_1(S_1)]|$. On a matching shape, the absolute
+conditional difference is at most $\epsilon_{\rm cond}$; on a
+mismatch it is at most one. Averaging proves the bound. The envelope
+theorem supplies the conditional bound through its commitment and
+simulation hybrids. For repeated proofs at one sampled shape, apply
+the argument to the joint lifecycle view.
+\end{proof}
+
+\paragraph{Zero leakage forces the common cap.}
+On a single ordered bucket domain, a one-sided mechanism with the
+same release distribution for all inputs must publish $B$ always:
+the input $B$ can only publish $B$, and every other input has the
+same distribution. This conclusion concerns the raw bucket release.
+After a public compatibility map merges outputs, several raw caps
+may yield the same admissible published cap.
+
+\subsection{Explicit-trace layout bound}
+\label{sec:floor-details}
+
+For a public statement $x$, let $N(x)$ be the number of allocated
+field slots in its fixed explicit trace layout, and let
+$T(\mathcal M)$ count the trace cells required by the chosen
+representation after algebraic eliminations. The trace-committing
+assumption means that a complete honest encoding for $\mathcal M$
+places those cells in the allocated layout, without replacing them
+by a compressed or implicit representation. Completeness therefore
+gives $N(x)\geq T(\mathcal M)$ for every admissible model, hence
+$N(x)\geq\max_{\mathcal M\in A(x)}T(\mathcal M)$.
+
+The floor bounds explicit layout size. An implementation that writes
+every allocated cell spends $\Omega(N(x))$ time and explicit storage;
+this additional materialization premise is needed for the work bound.
+The proposition is not a lower bound on Merkle-root bytes, amortized
+online work with reusable precomputed blocks, compressed commitments,
+or a different execution representation. It also does not say that a
+rectangle of coordinate maxima is always optimal: the largest actual
+trace may be smaller than that rectangle.
+
+% ---- End 16-security-and-sampling-proofs.tex ----
+
+
+\section{Operation-specific preservation and range conditions}
+\label{app:operations}
+
+% ---- Inlined manuscript content: 17-operation-preservation-proofs.tex ----
+\subsection{Integer semantics and padding preservation}
+\label{sec:operation-proofs}
+
+The statements here specify the interfaces needed to instantiate the
+envelope composition proposition. They concern the profile's quantized
+integer relations. Approximation to floating-point inference is a
+separate property of the chosen tables and arithmetic profile.
+
+\paragraph{Integer lifting convention.}
+A field equality $a=b$ certifies an integer equality only after the
+verified ranges imply $|a-b|<q$. Otherwise $a-b$ could be a nonzero
+multiple of $q$. For an integer rescale, impose
+$z=\Delta c+r$, $0\leq r<\Delta$, and a signed range for $c$.
+Once lifted, these equations force the unique pair
+$c=\lfloor z/\Delta\rfloor$, $r=z-\Delta c$. In particular $z=0$
+forces $c=r=0$. The fused-rescale lemma gives a sufficient direct
+lifting bound for matrix products. Larger products use bounded limbs
+and carries: every local carry equation must have a verified
+residual interval strictly inside $(-q,q)$ before its field equality
+can be read as an integer equality. Summing the lifted positional
+carry equations then recovers the full integer identity.
+
+\begin{lemma}[Zero preservation of linear and multiplicative operations]
+Suppose input masks and all consuming dimensions are shared and
+compatible. Canonical padding is preserved by addition and public
+linear combinations on a common layout, by a matrix product with
+zero padded rows/columns of its operands, and by a Hadamard product
+when at least one operand is zero on each inactive lane. Integer rescale
+preserves those zeros. A fixed RoPE rotation preserves zero padded
+head blocks if both coordinates of every rotated pair share their
+activity mask.
+\end{lemma}
+\begin{proof}
+For addition and linear combinations, every summand in an inactive output
+cell is zero. In a padded matrix-product row, all left factors vanish;
+in a padded output column, all right factors vanish. Inactive inner
+coordinates contribute zero to each dot product. A Hadamard cell
+with a zero factor is zero. The preceding rescale identity forces
+its kept value and remainder to zero. A rotation maps $(0,0)$ to
+$(c0-s0,s0+c0)=(0,0)$; pair alignment is necessary to apply this
+argument. RoPE coefficients and the position/head layout must agree
+with the public profile or be bound by the declared selection gadget.
+\end{proof}
+
+Concatenation uses the mask obtained by concatenating its input masks,
+which need not itself be a prefix. A reshape or head layout similarly
+uses public copies/permutations of primitive indicators. Replacing
+such a derived mask by an unrelated step vector would change the
+represented model.
+
+\subsection{Hidden-width normalization}
+\label{sec:rms-proof-main}
+
+For a padded row $x\in\mathbb Z^{D_{\max}}$ and a shared step
+indicator $\gamma$, require $1\leq d=\sum_i\gamma_i$ and
+$x_i=0$ on inactive lanes. Fix $\varepsilon_{\rm int}>0$ and
+scale $\Delta$. Define, by enforced square and linear constraints,
+\[
+ A=\sum_i x_i^2+\varepsilon_{\rm int}d,
+ \qquad M=\Delta^4d.
+\]
+The normalization integer $y\geq1$ and nonnegative slacks must satisfy
+the integer identities
+\[
+ y^2A-M=s_{\rm lo},\qquad
+ M-1-(y-1)^2A=s_{\rm hi}.
+\]
+These are implemented through bounded limb products/carries and
+range-checked slacks, rather than an unchecked high-degree field pin.
+The output is the canonical rescale of $x_i y$, followed by the
+profile's gain multiplication and rescale where specified.
+
+\begin{lemma}[Normalization is unchanged by padding]
+\label{lem:rms-main}
+Under the integer lifting and range conditions above, the bracket
+has the unique solution $y=\lceil\sqrt{M/A}\rceil$. Zero padding with
+the same active $d$ preserves $A,M,y$ and every active output;
+inactive output lanes are zero. Completeness requires the declared
+output and slack windows to contain this solution.
+\end{lemma}
+\begin{proof}
+Positivity of $d$ and $\varepsilon_{\rm int}$ gives $A>0$ and $M>0$.
+The slack identities are equivalent to
+$(y-1)^2A<M\leq y^2A$. Since $y^2A$ is strictly increasing for
+integer $y\geq0$, precisely $\lceil\sqrt{M/A}\rceil$ satisfies
+them. Padded zeros do not change the sum of squares, while the shared
+indicator keeps both $\varepsilon_{\rm int}d$ and $\Delta^4d$
+unchanged. Thus the active normalization is identical. Inactive
+lanes multiply zero by $y$, and canonical rescale preserves zero.
+The same argument applies to a canonically padded gain vector.
+\end{proof}
+
+If the implementation binds the full output row by
+$y\sum_i\rho_i x_i=\sum_i\rho_i z_i$ instead of entrywise products,
+$y,x,z$ must all be fixed in round~1. A false row then has a fixed
+nonzero residual and passes with probability $1/q$. The integer
+bracket proof still needs its own exact range/carry constraints.
+Using $D_{\max}$ in either hidden-width constant changes the relation.
+
+\subsection{Activation and whole-head attention padding}
+\label{sec:activation-attention-main}
+
+\paragraph{Deterministic activation at zero.}
+Suppose a sign/magnitude activation uses a Boolean sign $s$ and a
+bounded canonical magnitude to determine its public lookup key.
+At $x=0$, sign/magnitude equations alone may admit both signs and
+hence two different table keys. Fix the convention $s=0$ at zero.
+It can be enforced with two auxiliary field elements $v,t$ and
+three quadratic constraints
+\[
+ t=xv,\qquad x(1-t)=0,\qquad s(1-t)=0.
+\]
+If $x=0$, the first equation forces $t=0$ and the third forces $s=0$.
+If $x\ne0$, the second forces $t=1$ and the first forces $v=x^{-1}$;
+the sign restriction is then inactive. Booleanity of $t$ follows,
+so an additional $t^2=t$ constraint is redundant. The unused inverse
+at zero may be free, but it cannot change the activation output.
+The remaining magnitude, saturation, and table constraints must
+implement the profile's specified activation graph.
+
+\begin{lemma}[Gated activation padding]
+If the up branch is zero on an inactive feed-forward lane, then
+the gated product $S\circ U$ is zero there for every activation
+value $S$ allowed by its table. Canonical rescale preserves this
+zero, so the down product receives a canonically padded input.
+\end{lemma}
+\begin{proof}
+The exact product constraint gives $S_iU_i=S_i0=0$. Its remainder
+range and lifting conditions force zero kept output and remainder.
+Thus even a table with $\phi(0)\ne0$ cannot inject an inactive-lane value
+into the down product. An ungated activation requires an explicit
+output mask if its declared padded output must be zero.
+\end{proof}
+
+\paragraph{Softmax existence on an inactive head.}
+For an all-zero causal row with $n\geq1$ allowed positions, let $A(c)$
+be the first table's integer value for a zero score at shift $c$, and
+let $s_y$ be the public integer normalization target. The row sum is
+$F(c)=nA(c)$; masked future positions contribute exactly zero.
+A sufficient public table contract
+is that $F$ is nonincreasing, the second-table sum is exactly $F(c-1)$,
+and the permitted shift interval $[c_{\min},c_{\max}]$ satisfies
+$F(c_{\min}-1)>s_y$ and $F(c_{\max})\leq s_y$.
+These conditions are on the actual rounded tables, including their
+saturation rules, not merely on a real exponential approximation.
+
+\begin{lemma}[Inactive-head softmax and annihilation]
+Under this table contract, exactly one shift satisfies the integer
+brackets $F(c)\leq s_y$ and $F(c-1)\geq s_y+1$.
+If the inactive head's value matrix is zero, every admitted softmax
+row produces zero attention output, regardless of its individual
+entries.
+\end{lemma}
+\begin{proof}
+Let $c^*$ be the first permitted shift with $F(c^*)\leq s_y$.
+The endpoint conditions ensure its existence and give
+$F(c^*-1)>s_y$, hence $F(c^*-1)\geq s_y+1$ for integer sums.
+An earlier shift violates the first bracket. For a later shift,
+monotonicity gives $F(c-1)\leq F(c^*)\leq s_y$, violating the second.
+Thus the shift is unique even if the table has flat intervals.
+The attention product then has the form $P\,0=0$; its rounding and
+output projection preserve zero.
+\end{proof}
+
+This argument pads entire heads, not the key domain of an active head.
+Adding zero logits to an active softmax changes its denominator.
+The context length and attention mask therefore remain public in the
+adopted profile. A new attention pattern needs a separate mask relation
+and a new table/bracket completeness check.
+
+\subsection{Routing, active vocabulary, and the output bound}
+\label{sec:routing-vocabulary-main}
+
+\paragraph{Binding routing to the T9 selectors.}
+For one token, let $1\leq E<q$ and let $\gamma^E$ be its layer's
+active-expert indicator, with at least one active expert. Write $m_e$
+for this token's routing bits, and range-check integer scores
+$r_e\in[-2^{w-1},2^{w-1})$.
+Set $r'_e=r_e-B(1-\gamma^E_e)$, $B\geq2^w$, and
+$K=2^{\lceil\log_2E\rceil}$. Define the tiebroken ranks
+\[
+ z_e=Kr'_e+(E-1-e),\quad
+ z^*=\sum_e m_ez_e,\quad g_e=z^*-z_e,
+\]
+with Boolean one-hot $m$, all tied to the same T9 routing variables.
+Require $m_e(1-\gamma^E_e)=0$ and $0\leq g_e<R$.
+Choose a public bound $G$ on every absolute rank difference and a
+range window with $G<R$ and $G+R<q$; for example the conservative
+$G=K(B+2^w)+E$ suffices if the resulting inequalities hold.
+
+\begin{lemma}[Unique active routing]
+These constraints force $m$ to select the maximum active score,
+breaking ties toward the smaller expert index.
+\end{lemma}
+\begin{proof}
+One-hotness selects an actual rank $z^*$. Any negative integer
+difference $z^*-z_e$ has magnitude at most $G$, so its field residue
+is at least $q-G>R$ and cannot satisfy the gap range. Every rank is
+therefore at most $z^*$. Since $K\geq E$, distinct integer scores
+dominate the index offsets, and equal scores are strictly ordered by
+those offsets. Biasing puts inactive scores below active scores, so
+the unique selected rank is the stated active maximum. Conversely
+that maximum has all gaps in $[0,G]\subset[0,R)$ and satisfies the
+constraints. The no-wrap inequalities are part of this equivalence.
+\end{proof}
+
+If the profile additionally multiplies the selected expert output by
+a router weight $w_t$, certify $w_t$ by its declared lookup relation.
+A Boolean layer selector $b$ can implement dense-versus-weighted
+execution with $w'_t=\Delta+b(w_t-\Delta)$ and a canonically
+rescaled product $w'_tY_t$. At $b=0$, $\Delta Y_t$ rescales exactly
+to $Y_t$; at $b=1$ it is the weighted branch. This is an additional
+relation after T9's selected expert output, not an implicit part of
+its three-product theorem.
+
+\paragraph{Active-vocabulary membership.}
+Let $\gamma^V$ be the vocabulary indicator and $V=\sum_j\gamma^V_j$
+the active vocabulary size. For each input or scored token $t$, introduce
+row-selection bits $M_j$, $0\leq j<V_{\max}<q$, and enforce
+\[
+ M_j^2=M_j,\quad \sum_jM_j=1,\quad
+ t=\sum_{j=0}^{V_{\max}-1}jM_j,\quad
+ M_j(1-\gamma^V_j)=0.
+\]
+Bind the same $t$ and its canonical serialization to the request's
+token-binding relation. Use $M$ for the embedding row or scored-token
+selection as appropriate.
+
+\begin{lemma}[Active token binding]
+The token constraints force a unique selected index $t$ in the active
+vocabulary. Zero-padding the embedding matrix then preserves its
+active embedding, and scored-token selection cannot choose a padded
+logit.
+\end{lemma}
+\begin{proof}
+Since $V_{\max}<q$, the Boolean sum is one as an integer. The index
+tie chooses its unique index in $[0,V_{\max})$. The last products
+exclude every inactive index, hence $t<V$. The selected embedding row
+is therefore an original active row, with only zero padded columns.
+The same index argument applies to a scored-token selector.
+Without the last products, the other constraints would permit a
+token in the padded vocabulary; validity cannot be assumed merely
+because honest inputs use active tokens.
+\end{proof}
+
+\paragraph{Preservation of the one-sided surprisal guarantee.}
+Let active integer logits be $\ell_i$, let $v=\max_{i<V}\ell_i$,
+and let $g_i=v-\ell_i$. Suppose the public exponential table with
+scale $s_E>0$ satisfies
+$\mathsf{Exp}(g_i)/s_E\geq\exp(-g_i/\Delta)$ on every admitted key.
+Mux inactive keys to a valid $k_0$, and mask their returned values
+to zero before summing. Thus
+$a=\sum_{i<V}\mathsf{Exp}(g_i)$.
+Require the downstream log relation to return $L$ satisfying
+$L\geq\ln(a/s_E)$. Let $b$ index a logarithm-table entry with output
+$L_b$ and associated exponential bound $\mathsf{Pow}(b)$.
+One sufficient table contract is
+$a\leq\mathsf{Pow}(b)\leq s_E\exp(L_b)$ with output $L_b$;
+nonnegative slack $d$ in $a+d=\mathsf{Pow}(b)$ supplies the first
+inequality. All comparisons must have the declared integer meaning.
+
+\begin{lemma}[Vocabulary padding preserves an upper score bound]
+For an actively bound output token $o$, any reported per-token score
+$u\geq g_o/\Delta+L$ satisfies
+\[
+ u\ \geq\ -\ln\frac{\exp(\ell_o/\Delta)}
+                         {\sum_{i<V}\exp(\ell_i/\Delta)}.
+\]
+Padding introduces no additional terms into this bound.
+\end{lemma}
+\begin{proof}
+The exponential contract gives
+$a/s_E\geq\sum_{i<V}\exp(-g_i/\Delta)>0$.
+Monotonicity of $\ln$ and the lower bound on $L$ yield
+$u\geq g_o/\Delta+\ln\sum_{i<V}\exp(-g_i/\Delta)$, which is the
+displayed expression after factoring out $\exp(v/\Delta)$.
+Inactive table values are multiplied by zero, and the bound token is
+active, so the padded relation is exactly the same calculation.
+Directed rounding or conversion to bit units must preserve these
+inequalities; the table contracts are explicit profile obligations.
+\end{proof}
+
+\subsection{Identity extensions and the range audit}
+\label{sec:profile-audit-main}
+
+For an unused residual block, zero attention output weights and zero
+expert down weights make both residual contributions zero. To construct
+an honest identity extension, also set its query, key, value, gate, up,
+and router weights to zero (and any associated biases to zero). The
+normalization lemma supplies the internal normalizer when its ranges
+hold; the inactive-head bracket lemma supplies the zero-score
+attention trace under its table contract. Activation lookups use
+their valid graph witnesses, which need not be zero. The zero final
+projections and canonical rescaling then give $x+0+0=x$.
+This proves an identity extension for profiles satisfying these
+completeness contracts. It does not remove the padded block's cost.
+
+Before applying these lemmas at an envelope, the compiler/profile
+must discharge the following finite obligations:
+\begin{enumerate}
+\item Shared indicator compatibility, positive normalization widths,
+nonempty active routing/vocabulary domains, and cap/selector lengths
+below the field characteristic.
+\item Verified operand ranges and either a direct integer lifting
+bound or bounded limb/carry equations for every product, bracket,
+comparison, sum and rescale. Range-checking a residue alone is not
+integer lifting.
+\item Actual public table domains, saturation rules, deterministic
+activation conventions, the softmax adjacent-table/end-point
+contract, and the stated exponential/log inequalities. Every inactive
+lookup must receive an admissible key before its output is masked.
+\item Enough output, slack and carry capacity for honest traces at
+the public caps. In particular the unique normalization or softmax
+solution must fit the admitted windows.
+\end{enumerate}
+These preconditions define the scope of the preservation results.
+Instantiating a profile requires verifying them for its actual tables,
+parameter ranges, and shared variables at the public envelope caps.
+
+% ---- End 17-operation-preservation-proofs.tex ----
+
+
+\section{Private-machine compiler and execution proofs}
+\label{app:budget}
+
+% ---- Inlined manuscript content: 18-budget-execution-details.tex ----
+% Compiler, transition, and security derivations.
+\subsection{A compiler with a correctness invariant}
+For a concrete supported class, take a typed, topologically ordered model
+directed acyclic graph (DAG)
+whose primitive arithmetic and nonlinear kernels have fixed-profile integer
+implementations. Give each result a distinct variable (static single
+assignment, or SSA), and assign it a disjoint workspace slice. Weight
+and input slices are read-only, and the designated final result is copied to
+the output bank. Reject a compilation whose slices or instruction list exceed
+the public capacities. This conservative allocator needs no unproved liveness
+or aliasing optimization.
+
+An elementwise ADD or MUL needs seven scalar instructions: CONST an input
+address, LOAD it, CONST the other address, LOAD it, perform the operation,
+CONST the output address, and STORE. A raw dot product of length \(K\)
+initializes an accumulator, executes six instructions per term (two
+CONST/LOAD pairs, MUL and accumulator ADD), and stores the result.
+With one final RESCALE this is \(6K+4\) instructions per output entry.
+An elementwise public-table lookup needs five instructions. A length-\(D\)
+sum needs \(3D+3\). These counts include address preparation; a multiply--accumulate is not
+silently treated as one machine step.
+
+\begin{lemma}[Compiler invariant]
+\label{lem:budget-compiler}
+Assume each allowed primitive kernel's instruction expansion implements its
+declared integer relation, including its range and no-wrap conditions.
+After the expansion of DAG node \(j\), every completed SSA slice contains
+that node's specified value and every earlier live slice is unchanged.
+Consequently, a capacity-valid compiled program halts with exactly the
+model's declared output predicate.
+\end{lemma}
+\begin{proof}
+Initially the authenticated banks provide the committed weights and bound
+inputs. A node reads only its already-completed predecessor slices. The
+induction hypothesis supplies their values; the primitive expansion computes
+the declared result; disjoint destination slices preserve earlier results.
+Induct on the topological order. Copying the final result into the output
+bank and then HALT establishes the output invariant. An unproved primitive
+expansion is outside this lemma's supported policy and must not be admitted
+by the onboarding validator.
+\end{proof}
+
+This supplies a direct baseline for arithmetic DAGs and matmuls. A full LLM
+compiler additionally needs the permitted norm, activation, routing, log/exp,
+token-binding and scoring expansions, with the upstream integer semantics.
+They can use bounded limb arithmetic, public lookup tables and conditional
+moves. Their actual instruction counts are charged to \(b\); no existing
+complete LLM-to-machine compiler is claimed here.
+
+\subsection{An explicit private-memory execution relation}
+\paragraph{Initial state.}
+Divide memory into four banks of \(n_b\) words: weights, inputs, workspace,
+and outputs. The first two are read-only. Let \(R_I\) be the input-bank root,
+bound to the public input/token commitments \(I\) and request identifier
+\(\mathsf{sid}\) by
+\(\mathsf{BindInput}(R_I,I,\mathsf{sid})\). The binding uses the existing
+hidden-token and public-input conventions; a private bank chosen independently
+of those commitments is not acceptable. Let \(Z_b\) be the public root of a
+bank of canonical zeros. Let \(H_{\rm node}\) be the domain-separated
+internal-node hash and \(Q_t\) the memory root before step \(t\). Define
+\[
+ Q_0=H_{\mathrm{node}}\bigl(
+       H_{\mathrm{node}}(R_M,R_I),
+       H_{\mathrm{node}}(Z_b,Z_b)\bigr).
+\]
+This starts with the certified weight bank, the bound input bank, and zero
+workspace/output banks. It needs no fresh scan of all weights per request.
+All four banks use the same canonical word-leaf encoding; code leaves use
+a different domain tag. This permits the weight subtree to be used directly
+by the memory authentication rule.
+The repeated zero subtree root can be computed by one hash per tree level.
+The register bank has a fixed public size \(R\) and
+starts at zero. Intermediate memory roots, registers, instructions and paths
+are private proof witnesses.
+
+\paragraph{Program fetch and register selection.}
+For each public clock \(t\in\{0,\ldots,b-1\}\), authenticate the private
+instruction \(P[t]\) against \(R_P\), at index \(t\). Each instruction
+contains an opcode, fixed-size one-hot source/destination register selectors,
+and an immediate word. The public instruction set, register count and record
+size are model-independent. Write \(r_{tj}\) for register \(j\)'s value
+before step \(t\), and \(x_t\) for the first source operand.
+For source selector \(a_{tj}\), require
+\[
+ a_{tj}^2=a_{tj},\quad \sum_j a_{tj}=1,\quad
+ x_t=\sum_j a_{tj}r_{tj};
+\]
+do the same for the other source operands \(y_t,z_t\) and destination
+selector \(d_{tj}\). Use product auxiliaries for the selector/register
+products. This binds the operands and destination to the authenticated
+instruction; arbitrary unbound operands would make the relation unsound.
+Every word hashed as a field value uses a canonical bit encoding in
+\([0,q)\), enforced by Boolean bits and the comparison to \(q\); an
+unchecked alternate encoding differing by \(q\) is not permitted.
+
+\paragraph{Instruction semantics and degree.}
+A sufficient fixed library consists of CONST, ADD, MUL, SELECT, LOAD, STORE,
+RESCALE, LOOKUP, LT, HALT and NOP. ADD and MUL use field arithmetic; compiler
+invariants and live range/carry checks enforce the intended integer meaning
+where needed. RESCALE checks \(x=2^r v+\ell\), the low-word range and the
+signed output range with public \(r\). LOOKUP proves membership of
+\((x,v)\) in the profile's public table. SELECT requires a Boolean condition
+and returns the indicated operand. Larger integer operations and normalization
+are compiled into these instructions and bounded limb/range subroutines;
+they are not assumed to be free native machine operations. For bounded
+unsigned comparison, take \(x,y\in[0,2^\omega)\) with
+\(2^{\omega+1}<q\), decompose \(d=x-y+2^\omega\) into
+\(\omega+1\) Boolean bits, and return \(\mathsf{LT}(x,y)=1-d_\omega\).
+The stated bound lifts this equality to the integers. Signed comparisons
+first add the common public offset. A finite public set of RESCALE exponents
+may include one-bit and limb shifts in addition to the model's quantization
+shift; selecting an exponent is charged to the fixed instruction library.
+
+Let \(s_{to}\) be private opcode selectors, with
+\(s_{to}^2=s_{to}\) and \(\sum_o s_{to}=1\), bound to the fetched record.
+Evaluate each opcode
+relation on operands muxed to a public valid neutral tuple when \(s_{to}=0\).
+An inactive LOOKUP uses a valid table key, even if its table value
+there is nonzero. Let its candidate result be \(v_{to}\); select
+\(v_t=\sum_o s_{to}v_{to}\). Introduce one product variable per
+selector/result term. Candidate MUL has a quadratic product; muxes, result
+selection and register updates have quadratic products. This avoids the cubic
+constraint \(s_{to}(x_ty_t-v_t)=0\). Thus the entire selector construction
+reduces to linear/quadratic constraints plus the existing range/lookup
+relations. The baseline pays for all fixed-library candidate relations at
+every step; instruction-specific cost is a possible improvement, not assumed.
+
+If \(e_t\) is the derived register-write-enable bit, the update is
+\[
+ r_{t+1,j}=r_{tj}+e_t d_{tj}(v_t-r_{tj}).
+\]
+Split this expression into two product auxiliaries to keep degree two.
+Opcode flags fix which instructions write a register and which write memory;
+the prover cannot choose these flags independently.
+
+\paragraph{Private loads and stores.}
+For a memory opcode, its address is the selected register \(x_t\).
+For other opcodes, mux the address to zero. Decompose the address into
+\(h_M=\log_2 n_b+2\) Boolean bits, so it is an integer in \([0,4n_b)\).
+The bound \(4n_b<q\) makes this decomposition unambiguous in the field.
+Authenticate the old leaf \((v_{\mathrm{old}},\rho_{\mathrm{old}})\)
+against the current root \(Q_t\). At every tree level, use the corresponding
+private address bit to select left/right order; these selections and the
+hash circuit are enforced inside the proof.
+
+Compute a prospective root \(Q_t^*\) by replacing that same leaf with the
+STORE value \(y_t\) and fresh leaf salt, using \emph{the same address and
+siblings}. Let \(w_t=s_{t,\mathrm{STORE}}\). Enforce
+\[
+ w_t(1-a_{t,\mathrm{msb}})=0,\qquad
+ Q_{t+1}=w_t Q_t^*+(1-w_t)Q_t.
+\]
+The first constraint forbids writes to the weight and input banks. The second
+is applied componentwise to digest bits, with Boolean digest encodings.
+LOAD returns the authenticated \(v_{\mathrm{old}}\); other opcodes cannot
+use a freely declared load value. Both old and prospective paths are checked
+at every step, including dummy steps, giving a fixed public layout. Repeated
+reads, aliases and read-after-write behavior are thereby tied to one evolving
+memory, without publishing any address or intermediate root.
+
+\paragraph{Termination and the final claim.}
+Let \(h_t\) be the private halted flag, with \(h_0=0\) and \(h_b=1\).
+Require
+\[
+ h_{t+1}=h_t+(1-h_t)s_{t,\mathrm{HALT}},\quad
+ h_t(1-s_{t,\mathrm{NOP}})=0,\quad
+ s_{t,\mathrm{NOP}}(1-h_t)=0.
+\]
+NOP preserves all registers and memory. Therefore a prover cannot pad an
+unfinished execution with dummy steps, resume after HALT, or skip instructions:
+fetch indices are the public clock, and all opcodes are authenticated.
+The canonical compiler places HALT only after writing the declared result.
+
+Authenticate the designated result cells against \(Q_b\), and enforce the
+public output predicate. For VerInf this includes hidden-token binding and
+the integer-model unexplained-information bound, not exact reproduction of
+the floating-point token stream. For an integer score \(u\) and public
+claimed upper bound \(\hat U\), the final predicate may check
+\(0\leq u\leq\hat U\) through bounded nonnegative
+slacks; all additional output/binding conventions remain those of the policy.
+The request identifier is part of the public statement and challenge domain. This
+binds the proof to the request; it does not certify fresh physical execution
+of a deterministic computation.
+
+The online witness contains fetched records, authentication paths, register
+states and accessed words, \emph{not the entire model opening}. Its public
+statement for this score predicate is
+\((\Phi,b,S,\Gamma,\mathsf{sid},I,\hat U)\). It relies on the cached
+certificate for the validity of the committed program and weights.
+
+\subsection{Security derivation}
+\begin{proposition}[Certified private execution: soundness]
+\label{prop:budget-soundness}
+Assume joint knowledge soundness of the model and execution arguments,
+collision resistance of the typed Merkle/commitment hashes, binding of the
+metadata commitment, and sound input/output binding. For a certificate and
+\(N\) executions, acceptance of a non-certified execution is bounded by
+\[
+ \epsilon_{\mathrm{model}}+\sum_{i=1}^N\epsilon_{\mathrm{exec},i}
+ +\epsilon_H+\epsilon_{\mathrm{bind}},
+\]
+where \(\epsilon_{\rm model}\) and \(\epsilon_{\rm exec,i}\) bound the
+corresponding argument failures, and the last two terms cover authentication,
+model, and input/output binding games
+in the composed experiment. Include bridge/refresh proof errors when used.
+\end{proposition}
+\begin{proof}
+Extract the model opening and each execution witness, except on the stated
+knowledge failures. The model proof fixes one canonical program and weight
+tree. A fetched record differing from its certified leaf yields two
+authenticated values at one Merkle position and hence a hash collision.
+At time zero, the memory root contains exactly that weight tree, the bound
+input bank and zero workspace. Inductively, authentication fixes the old
+value at each address. A STORE changes exactly that mutable leaf; otherwise
+the root is unchanged. Register selectors and opcode equations then force
+the specified next register state. The authenticated program, termination
+rules and final root checks establish the certified program's output claim.
+Any divergence from this induction breaks an argument, hash or binding
+assumption. Apply the union bound. Ordinary existential soundness alone does
+not provide the shared extracted certificate/execution witnesses used here.
+\end{proof}
+
+\begin{proposition}[Certified private execution: privacy]
+\label{prop:budget-privacy}
+Assume hiding model commitments and adaptive multi-theorem zero knowledge of
+the two arguments. For two models fitting the same \((\Phi,b,S)\), with the
+same permitted public request/output information and certificate lifecycle,
+the proof views are computationally indistinguishable if all other observed
+metadata and scheduling depend only on that public data.
+\end{proposition}
+\begin{proof}
+Simulate the model and request proofs jointly, using the multi-theorem
+zero-knowledge guarantee. Only their common public statements remain.
+Replace one fixed-capacity committed model by the other using commitment
+hiding. Program records, dimensions, addresses, intermediate memory roots,
+opcode selectors and halt time were private witnesses throughout. Fixed
+capacities determine keys, proof layouts and message lengths, closing those
+metadata channels. The stipulation on externally visible timing and transport
+closes channels outside the proof simulator.
+\end{proof}
+
+
+\subsection{Authentication cost, amortization, and sampled budgets}
+\label{sec:budget-cost-details}
+For a program tree of depth $h_P=\lceil\log_2b\rceil$ and a memory
+tree of depth $h_M=\log_2n_b+2$, every public clock position checks
+one instruction path and two memory paths. The latter authenticate
+the current leaf and a prospective replacement, even if the selected
+opcode does not write memory. With internal hash cost $c_H$, program
+and word leaf costs $c_P,c_V$, and instruction/selection cost
+$c_{\mathcal U}$, this gives
+\[
+ Q_b=b[(h_P+2h_M)c_H+c_P+2c_V+c_{\mathcal U}]
+       +C_{\mathrm{in}}+C_{\mathrm{out}}.
+\]
+Hash costs include canonical encodings, bit constraints, and all
+required compression blocks. The instruction cost includes the full
+candidate library, operand and result selection, register updates,
+address routing, and range/lookup constraints. The boundary terms
+cover input binding and final-output authentication.
+
+Let $C_{\mathrm{model}}$ include registration and any bridge between
+raw-word and encoded-weight commitments. Over $N$ requests, average
+cost is $C_{\mathrm{model}}/N+C_{\mathrm{exec}}$. Relative to a baseline
+that already reuses weights, let $\Delta C_{\mathrm{setup}}$ denote
+additional setup cost and $\Delta C_{\mathrm{online}}$ the reduction
+per execution. Amortization gives a net saving exactly when
+$N\Delta C_{\mathrm{online}}>\Delta C_{\mathrm{setup}}$; increasing
+$N$ cannot offset a nonpositive online saving when setup is additional.
+Prover time, verifier time, proof size, and peak memory require separate
+cost models.
+
+\paragraph{Coarser authenticated operations.}
+A public tile size can amortize authentication and instruction overhead.
+For a length-$t$ tile with cost $At+B$, $A,B>0$, a length-$K$ reduction
+has proxy cost
+\[
+ F_K(t)=(At+B)\lceil K/t\rceil\leq AK+At+BK/t+B.
+\]
+The continuous upper bound is minimized at $t=\sqrt{BK/A}$, clipped
+to the allowed interval. Discrete selection must also account for tree
+heights, register capacity, and boundary padding. Partial dot products
+must be accumulated before rescaling: in general,
+$\lfloor(a+b)/\Delta\rfloor\ne
+\lfloor a/\Delta\rfloor+\lfloor b/\Delta\rfloor$.
+The tile choice must be public for the model family or included in the
+hidden relation.
+
+\paragraph{Sampled execution allowance.}
+Let $b_*(A,W)$ be the minimum allowance satisfying the policy's program,
+execution, and storage capacities. Registration may publish a sampled
+$\hat b\geq b_*(A,W)$ and retain it throughout the model lifecycle.
+Conditional proof privacy at each allowance yields distinguishing
+advantage at most the TV distance between the two allowance distributions
+plus the conditional cryptographic errors. The proof couples allowances
+and applies the common conditional simulator when they agree.
+Multiple workload-dependent allowances require analysis of their joint
+distribution. Reused encoded-weight openings remain subject to the
+cumulative confidentiality budget; refreshing a commitment also requires
+a same-model binding proof and its associated costs.
+
+% ---- End 18-budget-execution-details.tex ----
+
+
+\end{document}

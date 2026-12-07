@@ -1,0 +1,338 @@
+\section{Reusable Model Certificates and Private Budgeted Execution}
+\label{sec:model-budget}
+
+This section derives a concrete, conservative construction using a
+fixed-budget register machine and authenticated private memory. It can be
+arithmetized in a general linear/quadratic zero-knowledge argument, including
+Ligero in principle. Its hash and interpreter overhead may be large. We derive
+that overhead rather than assume that recursion or sparse commitments remove
+it. A faster instantiation is a separate engineering and proof obligation.
+The composition has two proof stages, a cached registration certificate and
+per-request execution proofs; no recursive proof verification is assumed.
+
+\subsection{Policy, compilation, and the public resource budget}
+Fix a public policy \(\Phi\), arithmetic profile, fixed-size instruction
+library \(\mathcal U\), and context length \(S\). Fixing \(S\) avoids
+quietly disclosing a model-dependent cost function at many context lengths.
+The hidden architecture \(A\) compiles deterministically into a straight-line
+register program \(P_A=\mathsf{Compile}_\Phi(A,S)\). Loops are unrolled;
+data-dependent choices use private conditional moves and indirect loads.
+The compiler appends HALT and pads the remainder with NOP instructions.
+There are no data-dependent instruction counts or public per-layer claims.
+
+Publish one scalar \(b\). For the baseline, the program and execution each
+have exactly \(b\) slots. Let \(n_b\) be a public power of two and let
+\[
+ \mathcal K_\Phi(b)=(b,n_b,4n_b),\qquad 4n_b<q,
+\]
+be the program-length, weight/input-bank, and total memory capacities.
+The function \(n_b\) is chosen publicly as part of \(\Phi\), not separately
+per architecture. A model must fit its program, weights, public-length input,
+and workspace within these capacities. An active-operation count alone does
+not bound a dormant expert bank: this is why the storage capacity is explicit.
+If no economical \(n_b\) covers the intended family, a second public storage
+budget is a legitimate trade-off, with additional leakage to analyze.
+
+The static predicate \(\mathsf{Valid}_\Phi(A,P,W)\) checks the supported
+model grammar, dataflow and tensor dimensions, canonical program compilation,
+weight encoding/ranges, input/output conventions, and resource bounds. It
+also checks that the public arithmetic profile suffices for this program.
+It cannot certify input-dependent runtime values once for all future requests;
+those checks remain in the execution program. If approved weights are required,
+their authorization must be an explicit policy predicate. Structural validity
+does not itself authorize a particular model.
+
+\subsection{Model commitments and the onboarding relation}
+Use a collision-resistant, domain-separated hash \(H\), with salted leaves
+and fresh secret commitment coins to hide low-entropy program and model data.
+All leaf encodings are typed, fixed-size and canonical. Merkle positions bind
+indices; tree heights depend only on \((\Phi,b)\). A bare deterministic
+hash of the architecture is not a hiding commitment.
+
+Let \(C_A\) commit to the fixed-capacity metadata encoding, \(R_P\) be
+the root of the padded program, and \(R_M\) the root of a raw-word weight
+bank of length \(n_b\). Define the fixed-length public model identifier
+\[
+ \Gamma=(C_A,R_P,R_M).
+\]
+Its encoding and salts are part of the public protocol specification; hiding
+can be instantiated by random-salt hash commitments in the random-oracle model
+or replaced by a commitment with an appropriate formal hiding guarantee.
+
+The onboarding proof \(\pi_{\mathrm{model}}\), for public
+\((\Phi,b,S,\Gamma)\), proves knowledge of \(A,P,W\), commitment salts,
+and optional upstream linking data such that
+\begin{align*}
+ C_A&=\mathsf{Com}_{\Phi,b}(A;r_A),\\
+ R_P&=\mathsf{Root}_{P}(\mathsf{Pad}_b(P);r_P),\\
+ R_M&=\mathsf{Root}_{M}(\mathsf{Pad}_{n_b}(W);r_M),\\
+ P&=\mathsf{Compile}_\Phi(A,S),\qquad
+ \mathsf{Valid}_\Phi(A,P,W)=1.
+\end{align*}
+The compiler's length includes the terminal HALT and fits \(b\); unused
+program slots are canonical NOPs. Unused weight cells are canonical zero words
+with the specified salts. The proof is itself compiled at public resource
+capacities, so its key, length and parameters do not reveal true dimensions.
+General-purpose zero-knowledge arithmetization gives a baseline for this
+finite relation; its cost includes compilation and validity checking.
+
+The verifier checks and caches this proof under the exact tuple
+\((\Phi,b,S,\Gamma,\mathsf{epoch})\). A new verifier checks it independently
+unless an explicitly trusted registration service is part of the application.
+The certificate is not an assertion that a later proof merely mentioning
+\(\Gamma\) executed its program: the online root bindings below are essential.
+
+\paragraph{Connection to existing persistent weights.}
+Native VerInf's \(R_W\) is a Merkle commitment to Reed--Solomon encoded
+\emph{columns}, not a Merkle tree of raw weight words. It cannot serve as
+\(R_M\) with ordinary word-authentication paths. Reusing an existing model
+requires an onboarding bridge proving that the raw \(W\) committed under
+\(R_M\) is exactly the \(W\) whose blinded encoding produces \(R_W\).
+The bridge's encoding layout and parameters must also be public-capacity
+functions or remain private within that proof. Its cost is part of setup.
+
+\input{docs/18-budget-execution-details.tex}
+
+The construction deliberately exposes that requests reuse \(\Gamma\), and
+public output streams/bounds may fingerprint a model. It does not hide local
+cache traces, host RAM logs or wall time by cryptography alone. A deployment
+that includes these in the adversary's view needs data-oblivious execution
+or a justified common schedule. The fixed number of circuit constraints is
+not by itself a host-side timing proof.
+
+\subsection{Explicit costs and when they can improve}
+Let \(h_P=\lceil\log_2 b\rceil\) (pad the program tree to this power of two)
+and \(h_M=\log_2 n_b+2\). Program-tree leaves outside the first \(b\)
+positions are canonical padding to \(2^{h_P}\) and are never fetched.
+Each step performs one program authentication,
+one old-memory authentication and one prospective memory update. With
+\(c_H\) constraints per internal-node hash, \(c_P,c_V\) per program/word
+leaf hash, and \(c_{\mathcal U}\) for the fixed interpreter and live checks,
+the dominant arithmetic-circuit count is
+\begin{equation}
+ Q_b=b\bigl[(h_P+2h_M)c_H+c_P+2c_V+c_{\mathcal U}\bigr]
+       +C_{\mathrm{input}}+C_{\mathrm{final}}.
+ \label{eq:budget-cost}
+\end{equation}
+Padding leaves, initial-root arithmetic and fixed registers add the stated
+public-capacity overheads. Hash encodings may need several compression blocks;
+\(c_H,c_P,c_V\) must count the actual circuits. For BLAKE3, bit constraints,
+XOR/AND, rotations and bounded 32-bit additions give a concrete quadratic
+arithmetization; this is not a unit-cost field hash.
+An argument such as Ligero then proves this public circuit with its usual
+encoding/folding costs, schematically \(\widetilde O(Q_b)\) prover work.
+The explicit \(O(b\log b+b\log n_b)\) authenticated execution replaces
+per-axis tensor envelopes, but can have prohibitive constants. No speedup
+over native vectorized VerInf follows from the asymptotic expression alone.
+
+The setup includes model compilation/validation, building the program/weight
+trees, proving their consistency, and any bridge to \(R_W\). After \(N\)
+requests,
+\[
+ \overline C_N=C_{\mathrm{model}}/N+C_{\mathrm{exec}}(b,S).
+\]
+Compare against an envelope baseline that already amortizes persistent weight
+commitment. Let \(\Delta C_{\mathrm{setup}}\) be the additional setup cost
+and \(\Delta C_{\mathrm{online}}=C_{\mathrm{env,online}}
+-C_{\mathrm{exec}}\). A strict gain requires
+\[
+ \Delta C_{\mathrm{online}}>0,\qquad
+ N\Delta C_{\mathrm{online}}>\Delta C_{\mathrm{setup}}.
+\]
+If \(\Delta C_{\mathrm{setup}}\geq0\), the first strictly winning integer
+is \(\lfloor\Delta C_{\mathrm{setup}}/\Delta C_{\mathrm{online}}\rfloor+1\).
+Prover time, verifier time, proof bytes and peak memory require separate cost
+comparisons. A recursive wrapper may compress a proof while adding prover work.
+
+For the same intended two-model anonymity family and an illustrative
+\emph{dense-MAC term}, a wide/shallow model
+\((L,D)=(2,8)\) costs \(LD^2=128\), and a narrow/deep model \((8,2)\)
+costs \(32\). The coordinate envelope \((8,8)\) charges \(512\), whereas
+a common MAC allowance \(128\) covers both: \(4\times\) fewer MACs in
+this term. Each MAC compiles to several real machine instructions, and all
+hash, range, memory and boundary costs above still apply. Nested model
+families whose largest member attains every coordinate cap need not gain
+this cross-coordinate saving.
+The budget relation excludes arbitrary cross-products of coordinate caps;
+the fair envelope comparator must enforce the same admissibility policy.
+This is no violation of Proposition~\ref{prop:floor}: the conservative
+machine still commits a public fixed-budget trace and pays for the largest
+execution within that representation. It removes an unnecessarily large
+coordinate rectangle, not the maximum-execution cost of its actual family.
+
+\subsection{Tiles, folding, and the privacy--cost knobs}
+The scalar interpreter is a correctness baseline. A public library of fixed
+tiles can amortize its authentication and selector costs. For matrix dimensions
+\((M_j,K_j,N_j)\), the number of multiplication tiles is
+\[
+ b_{\mathrm{tile}}=
+ \sum_j\left\lceil M_j/t_M\right\rceil
+        \left\lceil K_j/t_K\right\rceil
+        \left\lceil N_j/t_N\right\rceil.
+\]
+Tile sizes are public and model-independent. Add explicit accumulator, lookup,
+normalization, read/write and output tiles before calling this a complete
+execution budget. Larger tiles reduce the number of hashes/folding steps but
+increase boundary padding and per-step selector/circuit size. The memory leaf
+and its authentication cost grow with a vector tile, so that cost is not free.
+
+There is a simple quantitative starting point for choosing tile length.
+For one length-\(K\) reduction, suppose a public tile of \(t\) lanes
+costs \(At+B\): \(A>0\) includes arithmetic, live checks and the
+linear leaf-hashing cost, and \(B>0\) includes its fixed authentication
+and interpreter overhead. This explicit proxy gives
+\[
+ F_K(t)=(At+B)\lceil K/t\rceil
+ \leq AK+At+BK/t+B.
+\]
+The continuous upper bound is minimized at
+\(t_0=\sqrt{BK/A}\), clipped to the allowed public tile range.
+Hence large authentication overhead favors wider tiles, while padding and
+per-lane checks oppose it. Evaluate the actual discrete costs, rather than
+claim that \(t_0\) is the exact optimum; tree heights, register pressure
+and multi-dimensional boundaries can invalidate the constant-\(A,B\)
+approximation. Choose from a model-independent public tile library, or hide
+the choice inside the fixed step relation, to avoid disclosing another shape
+channel. The largest candidate circuit still costs every baseline step.
+
+Accumulate all partial products at the original integer scale and rescale
+only at the declared boundary. In general,
+\[
+ \left\lfloor\frac{\sum_j X_j}{2^r}\right\rfloor
+ \neq\sum_j\left\lfloor\frac{X_j}{2^r}\right\rfloor;
+\]
+for example \(X_1=X_2=7,r=3\) gives \(1\neq0\). The fused matmul
+lemma applies to the final accumulated output; moving rounding into every
+inner-dimension tile would change the model. Accumulator no-wrap bounds must
+cover the whole reduction, not merely one tile.
+
+\href{https://eprint.iacr.org/2019/550}{Spartan/SPARK} offers computation
+commitments and sparse polynomial machinery, but its public preprocessing
+does not itself provide private registration or authenticated private RAM.
+\href{https://eprint.iacr.org/2022/1758}{SuperNova} supplies non-uniform
+incremental proving with instruction-specific costs.
+\href{https://eprint.iacr.org/2023/573}{HyperNova} supplies CCS folding,
+non-uniform execution and zero-knowledge machinery. Folding the explicit step
+relation above is a candidate way to stream/aggregate it. Hiding which
+instruction or verification key was selected is an additional requirement;
+publishing a layer-proof list or circuit-specific digest would leak the model.
+The cited elliptic-curve instantiations change VerInf's hash-only,
+post-quantum-oriented assumption profile. A backend substitution must state
+its commitment, knowledge and multi-proof hiding assumptions.
+
+Let \(b_*(A,W)\) be the minimum feasible budget in the chosen capacity family.
+One can sample \(\hat b\geq b_*\) once at onboarding and reuse it. If the
+conditional proof views satisfy the privacy proposition, the unconditional
+distinguishing advantage is at most
+\[
+ \operatorname{TV}(D_{b_*(A,W)},D_{b_*(A',W')})
+   +\operatorname{negl}.
+\]
+Thus the sampling theory applies to one resource budget, subject to the new
+resource definition and workload. This channel does not uniformly dominate
+a shape vector for all populations. Several model-dependent budgets exposed
+at different workloads require analysis of their \emph{joint} observation;
+the fixed-workload one-draw argument alone does not cover them.
+
+\paragraph{Refresh and reuse.}
+If the online implementation still exposes columns of native \(R_W\), its
+cumulative audited-column confidentiality budget remains in force. In the
+Merkle-RAM baseline above, the persistent raw-word paths stay inside fresh
+zero-knowledge proofs, so that particular exposed-column budget is not the
+online reuse argument; hiding instead relies on the stated commitment and
+adaptive multi-proof guarantees. Any physical root refresh must prove the
+same program, metadata and weights and bind the new certificate/epoch, keeping
+the published budget unchanged. Charge refresh/linking costs separately.
+
+\paragraph{Transparent CPU validation.}
+The accompanying reference implements the dense arithmetic subset of the
+machine (CONST, ADD, MUL, LOAD, STORE, RESCALE, HALT and NOP), with explicit
+paths, register states and roots. For a scalar input repeated across the
+initial vector, \(L\) width-\(D\) dense layers and a final output sum,
+the exact compiled length, including HALT, is
+\[
+ b(L,D)=LD(6D+4)+5D+6.
+\]
+The crossed shapes \((2,8)\) and \((8,2)\) require \(878\) and
+\(272\) instructions; both execute in an allowance \(878\), with
+identical public event counts, register counts and path lengths. Their
+coordinate envelope \((8,8)\) needs \(3374\) instructions. These are
+counts for this toy compiler, not a cryptographic speedup or a demonstration
+that every architecture fitting the larger rectangle is allowed by the
+smaller policy. The policy must specify the intended family consistently.
+
+Thirteen CPU tests cover exhaustive small-field quotient/remainder lifting,
+Freivalds rank errors, exact slot removal, and incorrect per-tile rounding,
+as well as differential execution and negative tests for substituted programs,
+weights, architecture metadata, truncated salt arrays, forged memory paths,
+forbidden stores, reordered steps, premature NOPs, budget overflow and false
+outputs. The reference uses BLAKE2b as a hash stand-in. It reveals all witness
+records to its local checker: it is \emph{not} a zero-knowledge proof and
+does not measure the arithmetized hash or full instruction-library cost.
+
+\paragraph{What is established here.}
+The typed commitments, explicit instruction/register equations, authenticated
+read/update rules and termination checks define a finite NP relation. Their
+inductive soundness and conditional privacy arguments are given above, and
+Equation~\ref{eq:budget-cost} exposes its main overhead. A low-cost backend,
+canonical LLM compiler, full hash/ISA integration, and measured crossover
+are not yet supplied. The transparent CPU instance checks the dense subset's
+execution semantics; compiling its entire fixed relation into an actual ZK
+backend and validating the remaining primitives are the next gates. This is a
+concrete relation and cost derivation, not a claim of an implemented faster
+architecture-private proof system.
+
+\subsection{November 4 CPU engineering comparison}
+The padded comparator now implements the same dense toy semantics with
+cap-sized work, inactive scale-identity layers, fused outputs, bit ranges,
+shared-width ties, cross-layer chaining and a final output pin. The existing
+CPU Ligero proves this arithmetic subsystem. Its cached model/weight binding
+and model-policy registration are not implemented by the benchmark wrapper;
+both designs use the same locally admitted family. Native lookup-table
+settlement can have different costs from these bit ranges.
+
+An executable BLAKE3 gadget checks Boolean wires, XOR constraints and
+bounded 32-bit additions in the Goldilocks field. Rotations are wiring.
+Each addition has 32 Boolean output bits, a Boolean carry and one packed
+linear equation; each bitwise XOR uses one quadratic equation. Seven rounds
+of eight G functions, six additions and four XORs per G, and eight output
+XOR words give
+\[
+ 7\cdot8\bigl(6\cdot34+4\cdot32\bigr)+8\cdot32=18{,}848
+\]
+core constraints per compression, excluding input-bit constraints. This
+unoptimized circuit matches standard and independent native hash vectors.
+It does not constant-fold public operands or use lookup/custom hash gates.
+Typed 68-byte node hashes cost two compressions; scalar code and word leaves
+cost one each. Multiplying by the authenticated-step counts gives:
+\[
+\begin{array}{l|r|r|r}
+ \text{family }(L,D)&b&\text{padding constraints}&\text{step hash-core constraints}\\
+ \hline
+ (2,8),(8,2)&878&3{,}209&1{,}174{,}946{,}624\\
+ (2,4),(4,8)&1710&1{,}597&2{,}481{,}716{,}160\\
+ (4,16),(16,4)&6486&12{,}689&10{,}880{,}083{,}392
+\end{array}
+\]
+The large hash circuits are counted from the executed gadget, not
+materialized or proved. Budget counts omit the interpreter, path muxes,
+canonicality, live ranges, I/O binding, setup/bridge and proof-system overhead.
+Padding counts include the stated arithmetic subsystem, not a complete LLM
+proof. Reference-checker timing and Python allocation peaks are reported
+separately; no budget ZK timing, proof size or GPU measurement is claimed.
+
+This is evidence against this scalar backend, not an impossibility result
+for budgeted private programs. The scalar representation loses matrix-level
+Freivalds batching and adds authenticated memory at every instruction.
+Even a hypothetical one-constraint-per-hash charge gives $32{,}486$ step
+constraints in the small crossed case, already exceeding the $3209$
+padded arithmetic constraints before other costs. The nested family also
+has no coordinate-envelope instruction saving. No number of requests can
+amortize a negative online saving.
+
+The engineering decision is therefore to retain fused padding as the main
+implementation baseline, keep reusable architecture certification as a
+separate component, and investigate coarse authenticated tensor kernels
+that preserve batched algebra before selecting a budget backend. Setup
+certification and native root bridging will need implementation before
+full-model performance can be evaluated.

@@ -1,0 +1,15 @@
+{
+  "policy": "llama2-style-7b-13b-v1",
+  "status": "CPU-only public-cap width audit",
+  "rmsnorm": {
+    "magic": 1441151880758558720,
+    "y_max": 2097152,
+    "y_width": 21,
+    "slack_width": 59,
+    "g0h_width": 42,
+    "g1h_width": 43,
+    "G2_width": 25
+  },
+  "weight_cost_multiplier_7b": 1.9316059757236228,
+  "cost_scope": "weight-slot proxy; runtime and memory unmeasured"
+}

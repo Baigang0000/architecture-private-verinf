@@ -1,0 +1,9 @@
+{
+  "name": "llama2-style-7b-13b-v1",
+  "status": "CPU integration policy; real-weight execution pending",
+  "caps": {"layers":40,"width":5120,"ff_width":13824,"query_heads":40,"head_dim":128,"experts":1,"vocabulary":32000},
+  "public": {"context_length":4,"attention_pattern":"causal dense MHA","routing":"dense/top-1","activation":"SwiGLU","rope_base":10000,"integer_scale":4096,"epsilon_integer":64},
+  "hidden": ["active layers","active width","active FF width","active query heads","weights","activations","tokens subject to the VerInf statement"],
+  "anonymity_family": ["Llama-2-style-7B","Llama-2-style-13B"],
+  "requirements": ["Verify checkpoint config matches the profile before loading weights", "Bind width=head_dim*active_heads", "Use one shared indicator per model dimension", "Pin active normalization width >= 1", "Derive every range window from public caps", "Commit all indicators before operation challenges", "Run fixed-shape work and use fresh private masking coins", "Fix a sampled profile once per persistent weight commitment"]
+}
