@@ -120,8 +120,9 @@ upstream VerInf, not this architecture-private extension.
 
 ## Paper distribution
 
-The current repository distributes the write-up as PDFs. LaTeX sources are
-maintained locally and excluded from version control. Read the
+The current repository distributes our write-up as PDFs. Our LaTeX sources
+are maintained locally and excluded from version control; bundled upstream
+sources under `VerInf/` are retained. Read the
 [main paper](IACR_writeup/main.pdf), including its proof appendices, or the
 [expanded construction](construction.pdf); no LaTeX installation is needed.
 

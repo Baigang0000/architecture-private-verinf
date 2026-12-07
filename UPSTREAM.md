@@ -7,8 +7,8 @@ The `VerInf/` directory contains a source snapshot of
 The snapshot is included as ordinary files so the CPU range audit and optional
 Python/Rust parity checks work after a normal clone. Upstream Git history,
 local dependency caches, and build outputs are not part of this repository.
-The current repository also omits `.tex` files, including the upstream arXiv
-preamble; upstream paper-building tools therefore require the original sources.
+The bundled upstream LaTeX preamble is retained. The PDF-only distribution
+policy applies to this project's own manuscript sources, not upstream sources.
 
 Local integration changes relative to that revision:
 

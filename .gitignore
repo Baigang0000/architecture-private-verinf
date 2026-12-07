@@ -13,8 +13,9 @@ target/
 *.dll
 *.exe
 
-# Keep manuscript sources local; publish the deliverable PDFs
+# Keep our manuscript sources local; retain bundled upstream sources
 *.tex
+!VerInf/**/*.tex
 
 # LaTeX intermediates
 *.aux
