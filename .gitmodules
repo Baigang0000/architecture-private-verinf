@@ -1,0 +1,4 @@
+[submodule "VerInf"]
+	path = VerInf
+	url = https://github.com/Baigang0000/VerInf.git
+	branch = architecture-private

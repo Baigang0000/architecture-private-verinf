@@ -13,9 +13,8 @@ target/
 *.dll
 *.exe
 
-# Keep our manuscript sources local; retain bundled upstream sources
+# Keep our manuscript sources local; the VerInf submodule has its own rules
 *.tex
-!VerInf/**/*.tex
 
 # LaTeX intermediates
 *.aux

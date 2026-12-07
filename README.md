@@ -47,16 +47,20 @@ opening limits, and public-layout metadata as stated in the paper.
 
 Use Python **3.10 or newer**, and run commands from the repository root.
 The standard suite needs no GPU, model checkpoint, Rust installation, or
-third-party Python package. The bundled `VerInf/` sources are included as
-ordinary files, so no submodule initialization is needed.
+third-party Python package. `VerInf/` is a submodule pinned to a tested commit
+of [our VerInf fork](https://github.com/Baigang0000/VerInf/tree/architecture-private).
+Initialize it when cloning:
 
 ```sh
-git clone https://github.com/Baigang0000/architecture-private-verinf.git
+git clone --recurse-submodules https://github.com/Baigang0000/architecture-private-verinf.git
 cd architecture-private-verinf
 python -B prototype/run_cpu_checks.py
 ```
 
-On systems where Python is named `python3`, substitute it for `python`.
+For an existing clone, run `git submodule update --init --recursive` before
+the checks. This checks out the version recorded by the project, not the
+latest upstream version. On systems where Python is named `python3`,
+substitute it for `python`.
 
 The suite runs **31 original checks and 79 unittest methods**. The native
 BLAKE3 differential test skips when the optional package is absent; install it
@@ -77,7 +81,7 @@ forgery cases; they are not an independent security audit.
 # Exact deterministic partition of the supplied two-model catalog.
 python -B prototype/catalog_padding.py --output prototype/results/catalog_pilot_results.json
 
-# Check public-cap normalization ranges using bundled VerInf definitions.
+# Check public-cap normalization ranges using the pinned VerInf definitions.
 python -B prototype/pilot_envelope.py
 
 # Compare toy dense padding with scalar authenticated execution.
@@ -108,21 +112,21 @@ python -B prototype/run_cpu_checks.py --native
 ```
 
 This adds three unittest methods and 12 compile-parity cases and writes
-`prototype/results/native_compile_parity.json`. To run the bundled Rust tests:
+`prototype/results/native_compile_parity.json`. To run VerInf's Rust tests:
 
 ```sh
 cargo test --manifest-path VerInf/verifier/Cargo.toml --locked
 ```
 
 The upstream CUDA prover has separate dependencies and model requirements;
-see [VerInf's README](VerInf/README.md). Its reported performance belongs to
+see [VerInf's README](https://github.com/Baigang0000/VerInf/blob/0cc2cfe03b1cfee91f58d388d162b9a1bda527bb/README.md). Its reported performance belongs to
 upstream VerInf, not this architecture-private extension.
 
 ## Paper distribution
 
 The current repository distributes our write-up as PDFs. Our LaTeX sources
-are maintained locally and excluded from version control; bundled upstream
-sources under `VerInf/` are retained. Read the
+are maintained locally and excluded from version control. Upstream sources
+remain in the separate `VerInf/` submodule. Read the
 [main paper](IACR_writeup/main.pdf), including its proof appendices, or the
 [expanded construction](construction.pdf); no LaTeX installation is needed.
 
@@ -136,8 +140,46 @@ sources under `VerInf/` are retained. Read the
 | `prototype/normalization.py`, `padded_dense.py` | Padding-sensitive normalization and fused dense arithmetic |
 | `prototype/budget_reference.py`, `blake3_circuit.py`, `compare_constructions.py` | Budget-machine reference and authentication cost comparison |
 | `prototype/test_*.py`, `run_checks.py` | Regression and adversarial checks |
-| `VerInf/` | Bundled upstream sources with local T1/T2 integration; see [provenance](UPSTREAM.md) |
+| `VerInf/` | Submodule of our VerInf fork, with T1/T2 integration on the `architecture-private` branch; see [provenance](UPSTREAM.md) |
 | `docs/`, root historical reports | Supporting notes and development history; the paper and this README define current claims |
+
+## Working on VerInf
+
+There are two repositories. Commit VerInf code changes inside `VerInf/` and
+paper, prototype, and documentation changes in this project. The submodule
+uses `origin` for our fork; `upstream` refers to JamesPetrie/VerInf.
+
+After a fresh recursive clone, prepare the development branch and add the
+upstream remote once (the original development workspace already has it):
+
+```sh
+git -C VerInf switch architecture-private
+git -C VerInf remote add upstream https://github.com/JamesPetrie/VerInf.git
+```
+
+Switching to the branch may advance beyond the project's recorded commit;
+review and test that change before updating the pin. For reproducibility,
+leave the submodule at the recorded commit unless developing it.
+
+For a VerInf change, stage the specific changed files, commit in the submodule,
+and run the relevant checks from the project root. Then publish the dependency
+before publishing the project commit that references it:
+
+```sh
+# After committing and testing changes inside VerInf:
+git -C VerInf push origin architecture-private
+git add VerInf
+git commit -m "Update tested VerInf revision"
+git push origin main
+```
+
+To incorporate upstream changes, start with clean working trees, fetch
+`upstream` inside `VerInf/`, and merge the desired upstream revision into
+`architecture-private`. Resolve conflicts and run the CPU and native parity
+checks before publishing either repository. Fetching alone does not update
+the checked-out code or the project's pin. No automatic upstream update is
+required. After pulling project updates, run
+`git submodule update --init --recursive` to use the newly recorded version.
 
 ## Work needed for a full-model implementation
 
@@ -155,6 +197,6 @@ matrix-level batching. These requirements are not implemented features.
 ## Attribution
 
 This project builds on [JamesPetrie/VerInf](https://github.com/JamesPetrie/VerInf).
-[UPSTREAM.md](UPSTREAM.md) records the bundled revision and local modifications.
-The upstream source snapshot retains its attribution; this repository does not
-assign a new license to it.
+[UPSTREAM.md](UPSTREAM.md) records the upstream base and fork modifications.
+The fork preserves upstream Git history and attribution; this project does
+not assign a new license to upstream code.
