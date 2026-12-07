@@ -1,15 +1,14 @@
-# Paper source and proof guide
+# Paper and proof guide
 
-## Canonical source
+## Canonical manuscript
 
-Edit **[main.tex](main.tex)** for the paper. It contains the body and every
-proof appendix, with no external TeX inputs. Bibliographic records are in
-[refs.bib](refs.bib). Build commands are in the [root README](../README.md).
+The **[main paper](main.pdf)** contains the body and every proof appendix.
+Bibliographic records are in [refs.bib](refs.bib). The current repository
+publishes the PDFs; LaTeX sources are maintained locally.
 
-[construction.tex](../construction.tex) is an expanded technical companion.
+[The expanded construction](../construction.pdf) is a technical companion.
 It overlaps the paper and adds constraint-level explanations; readers do not
-need both documents to check the paper. Its imported TeX fragments are
-separate sources. Changes to those fragments do not update `main.tex`.
+need both documents to check the paper.
 
 ## Reading map
 

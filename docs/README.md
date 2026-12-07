@@ -7,16 +7,17 @@ reading for a first review.
 
 ## Supporting derivations
 
-| Notes | Topic |
+| Main paper appendix | Topic |
 |---|---|
-| [08](08-fused-matmul-rescale.tex), [19](19-fused-output-details.tex) | Fused fixed-point products and integer lifting |
-| [09](09-model-certificate-and-budget.tex), [18](18-budget-execution-details.tex) | Reusable certificates and private budgeted execution |
-| [12](12-exact-private-prefix-reads.tex), [14](14-t9-composition-proof.tex) | Exact private reads and complete top-1 expert composition |
-| [13](13-compatible-sampling-and-cost.tex) | Compatible shape mechanisms and witness costs |
-| [15](15-envelope-binding-proofs.tex), [16](16-security-and-sampling-proofs.tex), [17](17-operation-preservation-proofs.tex) | Bindings, security, and operation preservation |
+| B | Fused fixed-point products and integer lifting |
+| F | Reusable certificates and private budgeted execution |
+| A | Exact private reads and complete top-1 expert composition |
+| C | Compatible shape mechanisms and witness costs |
+| B, D, E | Bindings, security, and operation preservation |
 
-The main paper inlines its proof appendices. Editing a note here does not
-change the paper; keep corresponding statements synchronized when revising.
+These derivations are available in the [main PDF](../IACR_writeup/main.pdf).
+LaTeX sources are maintained locally and are not part of the current repository.
+Historical notes may refer to local source filenames.
 
 ## Reproducible engineering analysis
 

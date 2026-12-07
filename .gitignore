@@ -13,7 +13,10 @@ target/
 *.dll
 *.exe
 
-# LaTeX intermediates; keep the deliverable PDFs
+# Keep manuscript sources local; publish the deliverable PDFs
+*.tex
+
+# LaTeX intermediates
 *.aux
 *.log
 *.out

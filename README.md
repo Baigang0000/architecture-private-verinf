@@ -16,9 +16,9 @@ inference or end-to-end performance gains.
 
 | Material | Purpose |
 |---|---|
-| [Main paper](IACR_writeup/main.pdf) / [LaTeX source](IACR_writeup/main.tex) | Canonical manuscript: envelope construction, top-1 expert execution, privacy/cost results, budgeted execution, and proof appendices |
-| [Expanded construction](construction.pdf) / [LaTeX source](construction.tex) | Optional constraint-level explanations and longer derivations |
-| [Paper guide](IACR_writeup/SUBMISSION_ROADMAP.md) | Source ownership, section map, and scope of the claims |
+| [Main paper](IACR_writeup/main.pdf) | Canonical manuscript: envelope construction, top-1 expert execution, privacy/cost results, budgeted execution, and proof appendices |
+| [Expanded construction](construction.pdf) | Optional constraint-level explanations and longer derivations |
+| [Paper guide](IACR_writeup/SUBMISSION_ROADMAP.md) | Section map and scope of the claims |
 | [Technical notes index](docs/README.md) | Supporting derivations and historical reports |
 
 For a first review, read main Sections 1–5. Section 6 studies an alternative
@@ -118,26 +118,12 @@ The upstream CUDA prover has separate dependencies and model requirements;
 see [VerInf's README](VerInf/README.md). Its reported performance belongs to
 upstream VerInf, not this architecture-private extension.
 
-## Build the PDFs
+## Paper distribution
 
-Use TeX Live or MiKTeX with `pdflatex`, `bibtex`, and the LLNCS class/style.
-From the repository root:
-
-```sh
-cd IACR_writeup
-pdflatex -interaction=nonstopmode -halt-on-error main.tex
-bibtex main
-pdflatex -interaction=nonstopmode -halt-on-error main.tex
-pdflatex -interaction=nonstopmode -halt-on-error main.tex
-cd ..
-pdflatex -interaction=nonstopmode -halt-on-error construction.tex
-pdflatex -interaction=nonstopmode -halt-on-error construction.tex
-```
-
-Build `construction.tex` from the root so its relative inputs resolve.
-Edit `IACR_writeup/main.tex` for the paper: its appendices are inlined, so
-editing `docs/*.tex` or the older TeX fragments does not update the main paper.
-Both PDFs are included for readers who do not have LaTeX installed.
+The current repository distributes the write-up as PDFs. LaTeX sources are
+maintained locally and excluded from version control. Read the
+[main paper](IACR_writeup/main.pdf), including its proof appendices, or the
+[expanded construction](construction.pdf); no LaTeX installation is needed.
 
 ## Code and source map
 
